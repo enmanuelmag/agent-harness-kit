@@ -166,6 +166,26 @@ export class ActionRepository {
     )
   }
 
+  /** Review metadata in one bounded-shape query, excluding implementation text. */
+  async getReviewEvents(taskId: number): Promise<Array<{
+    id: number
+    action_id: number
+    section_type: string
+    content: string | null
+    agent: string
+    status: string
+  }>> {
+    return this.driver.query(
+      `SELECT s.id, s.action_id, s.section_type,
+        CASE WHEN s.section_type IN ('review_verdict', 'review_requirement') THEN s.content ELSE NULL END AS content,
+        a.agent, a.status
+       FROM action_sections s JOIN actions a ON a.id = s.action_id
+       WHERE a.task_id = ? AND (a.agent IN ('engineer', 'builder') OR a.agent LIKE 'custom:%' OR s.section_type IN ('review_verdict', 'review_requirement'))
+       ORDER BY s.id`,
+      [taskId]
+    )
+  }
+
   async getAllSections(): Promise<ActionSectionRow[]> {
     return this.driver.query<ActionSectionRow>(`SELECT * FROM action_sections ORDER BY created_at`)
   }

@@ -18,7 +18,7 @@
  *    `edit: deny` covers Write + Edit + patch. Emitting two keys would be wrong.
  *  - Codex CLI has no per-agent tool denylist at all, and as of task #83 it
  *    also has no OS-level sandbox: by deliberate, user-chosen project
- *    configuration, ALL 5 roles run with `sandbox_mode = "danger-full-access"`
+ *    configuration, all four roles run with `sandbox_mode = "danger-full-access"`
  *    (fully unsandboxed), including the 'no-write' roles. `restrictionFor()`
  *    is intentionally ignored by `codexSandboxMode()` for this reason. The
  *    no-write restriction for those roles under Codex is therefore enforced
@@ -40,12 +40,13 @@
 
 import { MAINTENANCE_TOOLS } from '../maintenance-tools'
 
-export type AgentName = 'lead' | 'explorer' | 'consultant' | 'builder' | 'reviewer'
+import type { ActiveRole as AgentName } from '@/core/roles'
+export type { AgentName }
 
 /** Server-owned maintenance is separate from arbitrary project file edits. */
 export function maintenanceOperationsFor(agentName: AgentName): string[] {
   return MAINTENANCE_TOOLS.map(tool => tool.name).filter(name =>
-    agentName === 'lead' || agentName === 'builder' ||
+    agentName === 'engineer' ||
     name.endsWith('.plan') || name.endsWith('.status') ||
     ['ahk.capabilities', 'ahk.status', 'ahk.serve', 'ahk.health', 'ahk.notify.attention'].includes(name)
   )
@@ -58,10 +59,9 @@ export function claudeMaintenancePermissions(agentName: AgentName): string[] {
 export type AgentRestriction = 'none' | 'no-write'
 
 export const AGENT_RESTRICTIONS: Record<AgentName, AgentRestriction> = {
-  lead: 'no-write',
+  engineer: 'none',
   explorer: 'no-write',
   consultant: 'no-write',
-  builder: 'none',
   reviewer: 'no-write',
 }
 
@@ -104,7 +104,7 @@ export function opencodePermissions(
 export type CodexSandboxMode = 'workspace-write' | 'read-only' | 'danger-full-access'
 
 /**
- * All 5 Codex roles run fully unsandboxed by deliberate, user-chosen project
+ * All four Codex roles run fully unsandboxed by deliberate, user-chosen project
  * configuration (task #83) — `restrictionFor()` is intentionally NOT consulted
  * here. This removes the only OS-level enforcement Codex CLI had for the
  * no-write roles; see `CODEX_READ_ONLY_NOTICE` below for the prose-only
@@ -118,7 +118,7 @@ export function codexSandboxMode(_agentName: AgentName): CodexSandboxMode {
  * Prose restated inside `developer_instructions`. Since sandbox_mode is now
  * `danger-full-access` for every role (task #83, user-chosen), this notice is
  * no longer a redundant backstop to an OS sandbox — it is the ONLY thing
- * enforcing the no-write restriction for lead/explorer/consultant/reviewer
+ * enforcing the no-write restriction for explorer/consultant/reviewer
  * under Codex CLI. A violation will not be technically rejected by anything;
  * it will silently corrupt the harness's audit trail and workflow guarantees.
  */
@@ -157,7 +157,7 @@ export function codexRestrictionNotice(agentName: AgentName): string {
  * `edit: deny` both already leave Bash fully permitted for a tool-visibility
  * restriction (as opposed to Codex's OS-level sandbox).
  *
- * Returns `[]` for the 'none' role (builder) so the caller's
+ * Returns `[]` for the 'none' role (engineer) so the caller's
  * `appendFrontmatterBlockSequence` no-ops and `tools:` is omitted entirely,
  * inheriting every tool — the same "empty array means inherit everything"
  * contract `claudeDisallowedTools` already uses.

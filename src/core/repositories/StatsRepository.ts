@@ -1,3 +1,5 @@
+import { HISTORY_ROLES } from '@/core/roles'
+
 import type { DBDriver } from '../drivers/types'
 import type { AgentStatRow, CountRow, TimelineRow } from '../server-types'
 
@@ -8,7 +10,7 @@ export interface DBCounts {
 
 export { AgentStatRow, TimelineRow }
 
-const AGENT_ORDER = ['lead', 'explorer', 'builder', 'reviewer']
+const AGENT_ORDER: readonly string[] = HISTORY_ROLES
 
 export class StatsRepository {
   constructor(private driver: DBDriver) {}

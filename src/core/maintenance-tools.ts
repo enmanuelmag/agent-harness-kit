@@ -5,8 +5,6 @@ import { recover } from './mcp-field-recovery'
 const provider = z.enum(['claude-code', 'codex-cli', 'cursor', 'opencode', 'opencode-v2', 'grok-cli'])
 const hookProvider = z.enum(['claude-code', 'codex-cli', 'cursor', 'opencode', 'opencode-v2'])
 const text = z.string().trim().min(1).max(4096)
-const roleChoice = z.object({ model: text, reasoningEffort: text.optional() })
-const choices = z.object({ lead: roleChoice.optional(), explorer: roleChoice.optional(), consultant: roleChoice.optional(), builder: roleChoice.optional(), reviewer: roleChoice.optional() })
 const categories = z.object({ 'task.completed': z.boolean().optional(), 'health.blocked': z.boolean().optional(), 'provider.completed': z.boolean().optional(), 'attention.requested': z.boolean().optional() })
 const sounds = z.object({ 'task.completed': text.optional(), 'health.blocked': text.optional(), 'provider.completed': text.optional(), 'attention.requested': text.optional() })
 const settings = z.object({ enabled: z.boolean().optional(), categories: categories.optional(), sounds: sounds.optional(), maxRecords: z.number().int().min(1).max(100000).optional(), maxAgeMs: z.number().int().positive().optional(), leaseMs: z.number().int().positive().optional(), playerTimeoutMs: z.number().int().positive().optional(), pendingWaitMs: z.number().int().nonnegative().optional() })
@@ -23,20 +21,18 @@ function input(shape: Record<string, z.ZodType>): z.ZodObject {
     return field.parse(value)
   }, order)])))
 }
-const sync = { force: z.boolean().optional(), keepModels: z.boolean().optional(), captureModels: z.boolean().optional(), sync: z.boolean().optional(), choices: choices.optional() }
+const sync = { force: z.boolean().optional(), sync: z.boolean().optional(), keepModels: z.never().optional(), captureModels: z.never().optional(), choices: z.never().optional() }
 const planId = { planId: text }
 const operations: Array<[string, string, Record<string, z.ZodType>]> = [
   ['capabilities', 'List implemented CLI equivalents, options and bounded maintenance capabilities.', {}],
-  ['init', 'Initialize a missing workspace without prompts; return needs_input for missing explicit choices.', { name: text.optional(), description: z.string().max(12000).optional(), provider: provider.optional(), docs: text.optional(), storageScope: z.enum(['local', 'global']).optional(), choices: choices.optional(), notifications: z.boolean().optional(), notificationScope: z.enum(['project','global']).optional(), installHooks: z.boolean().optional(), firstTask: z.object({ title: text, description: z.string().max(12000), acceptance: z.array(text).max(100) }).optional() }],
+  ['init', 'Initialize a missing workspace without prompts; return needs_input for missing explicit choices.', { name: text.optional(), description: z.string().max(12000).optional(), provider: provider.optional(), docs: text.optional(), storageScope: z.enum(['local', 'global']).optional(), choices: z.never().optional(), notifications: z.boolean().optional(), notificationScope: z.enum(['project','global']).optional(), installHooks: z.boolean().optional(), firstTask: z.object({ title: text, description: z.string().max(12000), acceptance: z.array(text).max(100) }).optional() }],
   ['build', 'Generate missing and managed files; force is explicit and backs up overwritten files.', sync],
   ['sync.plan', 'Inspect synchronization without writes; record a bounded expiring plan.', sync],
   ['sync.apply', 'Apply a server-owned synchronization plan after checking concurrent changes.', planId],
-  ['models', 'Persist explicit provider role models and regenerate using shared maintenance services.', { provider: provider.optional(), choices }],
-  ['models.apply_defaults', 'Apply the current provider model defaults to all roles and regenerate with backups.', { provider: provider.optional() }],
   ['status', 'Report bounded workspace, task, action and DB status.', { limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().nonnegative().optional(), archived: z.boolean().optional() }],
   ['health', 'Run stateless workspace health, distinct from task-scoped persisted health.run.', {}],
   ['serve', 'Report the active MCP host; never start a nested server.', { port: z.number().int().min(1).max(65535).optional() }],
-  ['migrate.provider.plan', 'Preview provider migration with explicit target-native role choices.', { to: provider, choices: choices.optional(), force: z.boolean().optional() }],
+  ['migrate.provider.plan', 'Preview provider migration with the selected target provider.', { to: provider, force: z.boolean().optional(), choices: z.never().optional() }],
   ['migrate.provider.apply', 'Apply the checked provider migration plan and refresh runtime configuration.', planId],
   ['migrate.storage.plan', 'Inspect supported storage migration without changing source, destination or project state. Bounded temporary snapshots are removed after inspection.', { force: z.boolean().optional(), scope: z.enum(['local', 'global']).optional(), source: text.optional(), destination: text.optional() }],
   ['migrate.storage.apply', 'Apply a checked storage plan with backups and runtime handle fencing.', planId],
@@ -73,9 +69,7 @@ function successData(operation: string): z.ZodType {
   if (operation === 'notify.attention') return z.object({ eventId: z.string().nullable() })
   if (operation === 'init') return z.object({ configPath: z.string(), provider, storageScope: z.enum(['local','global']), projectId: z.string() }).passthrough()
   if (operation === 'build') return z.object({ report, backupDir: z.string().optional(), permissionsSynced: z.boolean().optional() })
-  if (operation === 'models') return z.object({ report: filesReport, backupDir: z.string().optional() }).passthrough()
-  if (operation === 'models.apply_defaults') return z.object({ provider, choices: z.object({ lead: roleChoice, explorer: roleChoice, consultant: roleChoice, builder: roleChoice, reviewer: roleChoice }), report: filesReport, backupDir: z.string().optional() }).passthrough()
-  if (operation === 'sync.apply') return z.union([z.object({ report, backupDir: z.string().optional(), permissionsSynced: z.boolean().optional() }), z.object({ captured: strings, missing: strings })])
+  if (operation === 'sync.apply') return z.object({ report, backupDir: z.string().optional(), permissionsSynced: z.boolean().optional() })
   if (operation === 'migrate.provider.apply') return z.union([z.object({ alreadyCurrent: z.literal(true) }), z.object({ provider, report, backupDir: z.string().optional() })])
   if (operation === 'migrate.storage.apply') return z.union([z.object({ alreadyCurrent: z.literal(true), configReconciled: z.boolean().optional(), scope: z.enum(['local','global']).optional() }), z.object({ source: z.string(), destination: z.string(), sourceRetained: z.literal(true), sourceBackup: z.string().optional(), destinationBackup: z.string().optional(), counts: z.record(z.string(), z.number()) }).passthrough()])
   if (operation === 'migrate.specs.apply') return z.object({ files: strings, backupDir: z.string().optional() })

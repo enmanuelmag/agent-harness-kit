@@ -4,8 +4,10 @@ import { join, resolve } from 'node:path'
 import { renderDelegationGuidance } from './delegation-guidance'
 import { detectPackageManager } from './detect-package-manager'
 import { mergeGrokConfigToml } from './mcp-merge'
+import { legacyAgentFiles } from './native-agent-path'
 import {
   appendGitignore,
+  preflightLegacyRoles,
   reconcileGeneratedFiles,
   stampGenerated,
   writeAgentFiles,
@@ -13,10 +15,9 @@ import {
 } from './scaffold-utils'
 import { ensureNativeHealthScaffold } from './scaffold-utils'
 import {
-  agentBuilder,
   agentConsultant,
+  agentEngineer,
   agentExplorer,
-  agentLead,
   agentReviewer,
   agentsMd,
   translateFrontmatterForGrok,
@@ -33,37 +34,19 @@ import type { HarnessConfig, Provider, ScaffoldOptions } from '@/types'
  *  `.grok/agents/<role>.md` with `translateFrontmatterForGrok` applying the
  *  provider-native `tools:` allowlist per role. */
 function grokAgentFiles(config: HarnessConfig): AgentFileEntry[] {
-  const projectName = config.project.name
+  const vars = { projectName: config.project.name }
   return [
-    {
-      relPath: '.grok/agents/lead.md',
-      content: translateFrontmatterForGrok(
-        agentLead({ projectName }, '', renderDelegationGuidance('grok-cli', 'lead')),
-        'lead'
-      ),
-    },
-    {
-      relPath: '.grok/agents/explorer.md',
-      content: translateFrontmatterForGrok(agentExplorer({ projectName }), 'explorer'),
-    },
-    {
-      relPath: '.grok/agents/consultant.md',
-      content: translateFrontmatterForGrok(agentConsultant({ projectName }), 'consultant'),
-    },
-    {
-      relPath: '.grok/agents/builder.md',
-      content: translateFrontmatterForGrok(agentBuilder({ projectName }), 'builder'),
-    },
-    {
-      relPath: '.grok/agents/reviewer.md',
-      content: translateFrontmatterForGrok(agentReviewer({ projectName }), 'reviewer'),
-    },
+    { relPath: '.grok/agents/engineer.md', content: translateFrontmatterForGrok(agentEngineer(vars, '', renderDelegationGuidance('grok-cli', 'engineer')), 'engineer') },
+    { relPath: '.grok/agents/explorer.md', content: translateFrontmatterForGrok(agentExplorer(vars), 'explorer') },
+    { relPath: '.grok/agents/consultant.md', content: translateFrontmatterForGrok(agentConsultant(vars), 'consultant') },
+    { relPath: '.grok/agents/reviewer.md', content: translateFrontmatterForGrok(agentReviewer(vars), 'reviewer') },
   ]
 }
 
 export class GrokMaterializer implements Materializer {
   async scaffold(config: HarnessConfig, opts: ScaffoldOptions): Promise<void> {
     const { cwd } = opts
+    preflightLegacyRoles(cwd, legacyAgentFiles('grok-cli'))
 
     const write = (relPath: string, content: string, mode?: number) => {
       const abs = join(cwd, relPath)
@@ -108,6 +91,7 @@ export class GrokMaterializer implements Materializer {
     cwd: string,
     opts: BuildMaterializerOptions = {}
   ): Promise<BuildReport> {
+    preflightLegacyRoles(cwd, legacyAgentFiles('grok-cli'), opts.force)
     // AGENTS.md is DERIVED FROM CONFIG. Reconcile against the provenance marker:
     // untouched files propagate config changes, hand-edited files are preserved
     // (and reported), --force regenerates after backing up.
@@ -119,6 +103,7 @@ export class GrokMaterializer implements Materializer {
 
     const agents = writeAgentFiles(cwd, grokAgentFiles(config), {
       force: opts.force,
+      retire: legacyAgentFiles('grok-cli'),
       backupRoot: join(cwd, config.storage.dir, 'backups'),
     })
 

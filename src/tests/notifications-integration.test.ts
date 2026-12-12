@@ -299,7 +299,7 @@ test('real SDK adds call-scoped marker on blocked error and DONE without strippi
     await client.connect(a)
     const task = await f.db.addTask({ slug: 'sdk', title: 'sdk' })
     const [blocked, read] = await Promise.all([
-      client.callTool({ name: 'tasks.claim', arguments: { id: task.id, agent: 'lead' } }),
+      client.callTool({ name: 'tasks.claim', arguments: { id: task.id, agent: 'engineer' } }),
       client.callTool({ name: 'tasks.get', arguments: {} }),
     ])
     assert.equal(readNotificationMarkers(read).length, 0)

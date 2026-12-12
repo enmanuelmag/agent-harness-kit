@@ -8,33 +8,33 @@
 
 ## Health check and repair mode
 
-`tasks.claim` runs native health automatically and returns the health result and execution mode. A green result enters `normal`; a failed result enters `blocked`, where diagnostic actions remain available but builder/custom implementation is denied. If the change itself repairs the failure, call `tasks.repair.begin(taskId, actor, reason, scope)` with a bounded audit trail before implementation. `tasks.update(taskId, 'done')` runs final health automatically and closes only on a fresh pass. `health.run(taskId)` remains available for diagnostic reruns; `ahk health` is manual and stateless.
+`tasks.claim` runs native health automatically and returns the health result and execution mode. A green result enters `normal`; a failed result enters `blocked`, where diagnostic actions remain available but Engineer and custom implementation actions are blocked. If the change itself repairs the failure, call `tasks.repair.begin(taskId, actor, reason, scope)` with a bounded audit trail before implementation. `tasks.update(taskId, 'done')` runs final health automatically and closes only on a fresh pass. `health.run(taskId)` remains available for diagnostic reruns; `ahk health` is manual and stateless.
 
 ## Harness data (source of truth)
 
-| File | Purpose |
-|------|---------|
-| `.harness/harness.db` | SQLite: tasks, actions, and action sections |
+Use MCP for tasks, actions and evidence. Storage depends on the project configuration.
 
 ## MCP tools (preferred)
 
-The harness exposes tools via MCP server on port 3742. Use these instead of reading files directly.
+Use the project MCP server over stdio (configured port hint 3742) for harness records.
 
 Lifecycle responses may include an additive operational-notices block. Briefly relay relevant actionable notices to the developer; a suggested command is information, not authorization to run it.
 
 ```
 actions.start        taskId agent                           → start an action, returns a numeric actionId
-actions.write        actionId section text                  → record a section (result, blockers, ...)
+actions.write        actionId sectionType content                  → record a section (result, blockers, ...)
 actions.complete     actionId summary                       → close the action
 actions.list         taskId [agent] [status] [limit] [cursor] → compact newest-first action index with pagination
 actions.get_by_id    actionId                               → single action with section index (no content)
-actions.sections_list actionId [types] [limit] [cursor]      → compact section index with type filtering
-actions.sections_get sectionId [length] [offset]             → ranged section content reader
+actions.sections.list actionId [types] [limit] [cursor]      → compact section index with type filtering
+actions.sections.get sectionId [length] [offset]             → ranged section content reader
+actions.review.verdict actionId verdict evidence            → record an independent review verdict
+tasks.review.require  taskId reason                         → require independent review for a task
 actions.handoff.get    taskId [recipient]                     → newest completed canonical handoff
 actions.handoff.write  actionId recipient ...                 → recipient-directed bounded handoff
 tasks.add            title [slug] [description] [acceptance] → create a new task from natural language
 tasks.get            [status]                               → list tasks (pending | in_progress | done | blocked)
-tasks.claim          id                                     → claim and run health automatically
+tasks.claim          id agent                               → claim and run health automatically
 tasks.repair.begin   taskId actor reason scope              → audited repair after failed health
 health.run           taskId                                 → diagnostic server-owned health rerun
 tasks.update         id status                              → done runs final health automatically
@@ -46,40 +46,45 @@ docs.search          query                                  → search ./docs fo
 
 ```
 1. INIT
-   - Assess user intent: for changes, select a task and call tasks.claim(id); inspect its execution mode
-   - tasks.get('in_progress') → resume if something is in progress
-   - tasks.get('pending') → pick lowest id
+   - Answer read-only questions directly without creating tasks or actions.
+   - For authorized changes, resume matching work or select a relevant pending task.
+   - Claim pending work with tasks.claim(id, 'engineer') and inspect its execution mode.
 
-2. WORK  (lead → explorer → consultant → builder → reviewer)
-     - Each agent calls actions.start(taskId, agentName) → numeric actionId
-     - Closes with actions.complete(actionId, summary)
+2. WORK
+     - Engineer investigates, plans, implements and verifies the task.
+     - Delegate bounded work when useful. Each participant records its actual action.
+     - Require independent review for authentication, permissions, destructive migrations, incompatible public contracts, or an explicit user request.
+     - When required, call tasks.review.require(taskId, reason) and finish the implementation action.
+     - Reviewer records approved or blocked with evidence via actions.review.verdict and completes its action.
+     - If required review is unavailable, leave the task open.
+     - Open a new implementation action for subsequent changes and repeat review.
 
 3. CLOSE
+     - Verify acceptance criteria and mark only those supported by evidence.
      - tasks.update(taskId, 'done') → runs and records final health automatically
 ```
 
 ## Agent roles
 
+Act as Engineer in the main thread. Use the session directly for routine work. Delegate only when another context, a second opinion or independent work helps. Respect user model and cost preferences. If the host permits model selection for delegates, choose according to task difficulty and risk. Otherwise use native defaults. Never assume a specific model or reasoning level is available.
+
 | Agent | Responsibility |
 |-------|---------------|
-| lead | Decomposes the task into a plan, assigns sub-agents |
-| explorer | Reads and maps relevant code, never writes |
-| consultant | Technical advisor, runs after explorer, before builder. Never writes code. |
-| builder | Implements the plan, writes files |
-| reviewer | Verifies acceptance criteria, approves or blocks |
+| engineer | Owns planning, implementation, verification and task closure |
+| explorer | Researches scoped questions without writing |
+| consultant | Advises on complex technical decisions without writing |
+| reviewer | Independently reviews the request, changes and evidence |
 
 ## Code quality guidance
 
-For implementation tasks, the lead asks the builder and reviewer to check whether the `engineering-code-review` skill is available. When available, read and apply it in the role's scope, following the project's instructions and conventions. If unavailable, recommend the skill name and its source once per task without blocking work or installing it automatically: https://github.com/agentara/skills/tree/main/skills/engineering/engineering-code-review.
-
-The builder evaluates the changed code for clear names, understandable conditions and flow, unnecessary nesting, mixed responsibilities, speculative abstractions, duplicated rules, and hidden effects. Make only in-scope improvements that preserve behavior; no change is required when the code is already clear. The reviewer checks concrete findings against requirements and evidence, and does not block solely on personal style preferences.
+For implementation and review, apply the `engineering-code-review` skill when available. Keep changes scoped and report concrete evidence.
 
 ## What to read
 
 ```
-Always:         MCP tasks.get. If MCP is unavailable, stop and ask the user to restore the MCP connection.
+Tracked work:   MCP tasks.get. If MCP is unavailable, stop and ask the user to restore the MCP connection.
 If implementing: ./docs/
 If orchestrating: Agent definition files in your provider's agents directory
 ```
 
-<!-- ahk:generated 217c67953733f29220fc7ea84e73b5b6a076ca4c22233f36293496dec5a576ca -->
+<!-- ahk:generated 7b0be179166a056d2b042da5edf998929948e2709983ae8b2ef7ccfbda2f85ed -->

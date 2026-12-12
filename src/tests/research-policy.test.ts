@@ -11,55 +11,55 @@ import {
 } from '@/core/materializer/provider-research-capabilities'
 import {
   agentConsultant,
+  agentEngineer,
   agentExplorer,
-  agentLead,
   agentReviewer,
   agentsMd,
 } from '@/core/materializer/templates'
 
 const PROJECT_NAME = 'demo-app'
 
-// ─── research-policy — lead instructions contain research triggers ──────────────
+// ─── research-policy — engineer instructions contain research triggers ──────────────
 
-describe('research-policy — lead instructions contain research triggers', () => {
-  test('agentLead contains research trigger conditions', () => {
-    const lead = agentLead({ projectName: PROJECT_NAME })
-    assert.ok(lead.includes('Research IS required'), 'must list when research is required')
+describe('research-policy — engineer instructions contain research triggers', () => {
+  test('agentEngineer contains research trigger conditions', () => {
+    const engineer = agentEngineer({ projectName: PROJECT_NAME })
+    assert.ok(engineer.includes('Research IS required'), 'must list when research is required')
     assert.ok(
-      lead.includes('library, framework, SDK, API, CLI, cloud service'),
+      engineer.includes('libraries, frameworks, SDKs, APIs, CLI tools, cloud services'),
       'must mention library/framework/SDK/API/CLI/cloud service'
     )
-    assert.ok(lead.includes('Research is NOT required'), 'must list when research is not required')
+    assert.ok(engineer.includes('Research is NOT required'), 'must list when research is not required')
     assert.ok(
-      lead.includes('Isolated business-logic debugging'),
+      engineer.includes('isolated business-logic debugging'),
       'must mention business-logic debugging exclusion'
     )
   })
 
-  test('agentLead contains bounded-delegation rules', () => {
-    const lead = agentLead({ projectName: PROJECT_NAME })
-    assert.ok(lead.includes('Sources to consult'), 'must mention specifying sources')
-    assert.ok(lead.includes('Installed versions'), 'must mention specifying installed versions')
+  test('agentEngineer contains bounded-delegation rules', () => {
+    const engineer = agentEngineer({ projectName: PROJECT_NAME })
+    assert.ok(engineer.includes('sources to consult'), 'must mention specifying sources')
+    assert.ok(engineer.includes('installed versions'), 'must mention specifying installed versions')
     assert.ok(
-      lead.includes('dependency-impact conclusion'),
+      engineer.includes('dependency-impact conclusion'),
       'must mention dependency-impact template'
     )
   })
 
-  test('agentLead delegates to consultant with version-aware guidance', () => {
-    const lead = agentLead({ projectName: PROJECT_NAME })
+  test('agentEngineer delegates to consultant with version-aware guidance', () => {
+    const engineer = agentEngineer({ projectName: PROJECT_NAME })
     assert.ok(
-      lead.includes('inspect manifests') ||
-        lead.includes('manifests') ||
-        lead.includes('installed version'),
+      engineer.includes('inspect manifests') ||
+        engineer.includes('manifests') ||
+        engineer.includes('installed version'),
       'must delegate consultant with version-aware guidance'
     )
     assert.ok(
-      lead.includes('Context7') || lead.includes('context7'),
+      engineer.includes('Context7') || engineer.includes('context7'),
       'must mention Context7 in delegation'
     )
     assert.ok(
-      lead.includes('Mintlify Index') || lead.includes('mintlify'),
+      engineer.includes('Mintlify Index') || engineer.includes('mintlify'),
       'must mention Mintlify Index in delegation'
     )
   })
@@ -217,23 +217,23 @@ describe('research-policy — Graphify and Autoskills not described as documenta
 // ─── research-policy — provider-native tool names do not leak into shared policy ──────────────
 
 describe('research-policy — provider-native tool names do not leak into shared policy', () => {
-  test('lead research section contains expected phrases', () => {
-    const lead = agentLead({ projectName: PROJECT_NAME })
-    assert.ok(lead.includes('Research IS required when:'), 'must have research IS required header')
+  test('engineer research section contains expected phrases', () => {
+    const engineer = agentEngineer({ projectName: PROJECT_NAME })
+    assert.ok(engineer.includes('Research IS required for'), 'must have research IS required header')
     assert.ok(
-      lead.includes('library, framework, SDK, API, CLI, cloud service'),
+      engineer.includes('libraries, frameworks, SDKs, APIs, CLI tools, cloud services'),
       'must mention library/framework/SDK/API/CLI/cloud service'
     )
     assert.ok(
-      lead.includes('Research is NOT required for:'),
+      engineer.includes('Research is NOT required for'),
       'must have research NOT required header'
     )
     assert.ok(
-      lead.includes('Isolated business-logic debugging'),
+      engineer.includes('isolated business-logic debugging'),
       'must mention business-logic debugging exclusion'
     )
-    assert.ok(lead.includes('Context7 library IDs'), 'must mention Context7')
-    assert.ok(lead.includes('Mintlify Index'), 'must mention Mintlify Index')
+    assert.ok(engineer.includes('Context7'), 'must mention Context7')
+    assert.ok(engineer.includes('Mintlify Index'), 'must mention Mintlify Index')
   })
 
   test('consultant template does not contain provider-specific tool names', () => {
@@ -475,10 +475,9 @@ describe('research-policy — docs contain full policy', () => {
       join(import.meta.dirname, '../../docs/documentation-research-policy-plan.md'),
       'utf8'
     )
-    assert.ok(planDoc.includes('Lead'), 'must have Lead responsibilities')
+    assert.ok(planDoc.includes('Engineer'), 'must have Engineer responsibilities')
     assert.ok(planDoc.includes('Explorer'), 'must have Explorer responsibilities')
     assert.ok(planDoc.includes('Consultant'), 'must have Consultant responsibilities')
-    assert.ok(planDoc.includes('Builder'), 'must have Builder responsibilities')
     assert.ok(planDoc.includes('Reviewer'), 'must have Reviewer responsibilities')
   })
 

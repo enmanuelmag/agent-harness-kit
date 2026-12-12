@@ -362,8 +362,8 @@ describe('operational notices', () => {
       }
 
       await invoke('health.run', { taskId })
-      await invoke('tasks.claim', { id: taskId, agent: 'lead' })
-      const action = await invoke('actions.start', { taskId, agent: 'builder' })
+      await invoke('tasks.claim', { id: taskId, agent: 'engineer' })
+      const action = await invoke('actions.start', { taskId, agent: 'engineer' })
       const actionId = JSON.parse((action.content[0] as { text: string }).text).actionId as number
       await invoke('actions.complete', { actionId, summary: 'Done' })
       await invoke('tasks.update', { id: taskId, status: 'done' })

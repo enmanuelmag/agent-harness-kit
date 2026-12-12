@@ -19,25 +19,26 @@ import { NotificationService } from '../core/notifications/runtime'
 import { ok } from '../core/result'
 import { withSQLiteMaintenance } from '../core/sqlite-ownership'
 
-test('MCP applies provider defaults and returns typed choices and backup report', async () => {
-  const cwd = mkdtempSync(join(process.cwd(), '.tmp-model-defaults-mcp-'))
+test('MCP omits retired model controls and initializes without choices', async () => {
+  const cwd = mkdtempSync(join(process.cwd(), '.tmp-no-model-mcp-'))
   const server = createMcpServer(undefined, cwd, undefined, undefined, { homeDir: join(cwd, 'home') })
-  const client = new Client({ name: 'defaults-test', version: '1' })
+  const client = new Client({ name: 'init-test', version: '1' })
   const [a, b] = InMemoryTransport.createLinkedPair()
   try {
     await server.connect(b); await client.connect(a)
-    const tool = (await client.listTools()).tools.find(item => item.name === 'ahk.models.apply_defaults')
-    assert.ok(tool?.outputSchema)
-    const choices = Object.fromEntries(['lead', 'explorer', 'consultant', 'builder', 'reviewer'].map(role => [role, { model: 'sonnet', reasoningEffort: 'high' }]))
-    const initialized = await client.callTool({ name: 'ahk.init', arguments: { name: 'Defaults', description: 'Fixture', provider: 'claude-code', storageScope: 'local', choices } })
-    assert.equal(initialized.isError, false, JSON.stringify(initialized.content))
-    const result = await client.callTool({ name: 'ahk.models.apply_defaults', arguments: { provider: 'claude-code' } })
+    const inventory = (await client.listTools()).tools
+    const tools = inventory.map(item => item.name)
+    for (const tool of inventory.filter(item => ['ahk.init', 'ahk.build', 'ahk.sync.plan', 'ahk.migrate.provider.plan'].includes(item.name))) {
+      assert.doesNotMatch(JSON.stringify(tool.inputSchema), /"(choices|keepModels|captureModels)":/)
+    }
+    const retired = await client.callTool({ name: 'ahk.init', arguments: { name: 'Old client', description: 'fixture', provider: 'codex-cli', storageScope: 'local', choices: {} } })
+    assert.equal(retired.isError, true)
+    assert.equal(existsSync(join(cwd, 'agent-harness-kit.config.json')), false)
+    assert.equal(tools.includes('ahk.models'), false)
+    assert.equal(tools.includes('ahk.models.apply_defaults'), false)
+    const result = await client.callTool({ name: 'ahk.init', arguments: { name: 'Fixture', description: 'Fixture', provider: 'claude-code', storageScope: 'local' } })
     assert.equal(result.isError, false, JSON.stringify(result.content))
-    const body = result.structuredContent as { ok: boolean; data: { provider: string; choices: Record<string, { model: string }>; backupDir: string; report: unknown } }
-    assert.equal(body.data.provider, 'claude-code')
-    assert.equal(body.data.choices.lead.model, 'inherit')
-    assert.ok(body.data.backupDir); assert.ok(body.data.report)
-    assert.deepEqual((await loadConfig(cwd)).agentPreferences?.['claude-code']?.lead, { model: 'inherit' })
+    assert.equal((await loadConfig(cwd) as unknown as Record<string, unknown>).agentPreferences, undefined)
   } finally { await client.close(); await server.close(); rmSync(cwd, { recursive: true, force: true }) }
 })
 
@@ -92,7 +93,7 @@ test('actual SDK exposes complete maintenance contracts, setup and typed safe er
     const task=added.structuredContent as {id:number;slug:string}
     const edited=await call('tasks.edit',{id:task.slug,title:'Resolved slug'})
     assert.equal(edited.isError,false,JSON.stringify(edited.content))
-    await call('tasks.claim',{id:task.id,agent:'lead'})
+    await call('tasks.claim',{id:task.id,agent:'engineer'})
     const completed=await call('tasks.update',{id:task.slug,status:'done'})
     assert.equal(completed.isError,false,JSON.stringify(completed.content))
     assert.deepEqual(published,['task.completed'])
@@ -104,7 +105,7 @@ test('actual SDK exposes complete maintenance contracts, setup and typed safe er
     assert.equal(dto(disabled).ok,true)
     const another=await call('tasks.add',{title:'Disabled completion'})
     const anotherId=(another.structuredContent as {id:number}).id
-    await call('tasks.claim',{id:anotherId,agent:'lead'})
+    await call('tasks.claim',{id:anotherId,agent:'engineer'})
     const silent=await call('tasks.update',{id:anotherId,status:'done'})
     assert.equal(silent.isError,false,JSON.stringify(silent.content))
     assert.doesNotMatch(JSON.stringify(silent.content),/notificationSchemaVersion/)
@@ -126,14 +127,7 @@ test('actual SDK exposes complete maintenance contracts, setup and typed safe er
     assert.equal(dto(applied).ok,true,JSON.stringify(applied.content))
     const status=await call('ahk.status',{limit:'1'})
     assert.equal(dto(status).ok,true,JSON.stringify(status.content))
-    const beforeModelsConfig=readFileSync(configFile)
-    const beforeModelsOverlay=readFileSync(join(cwd,'agent-harness-kit.config.local.json'))
-    const modelMismatch=await call('ahk.models',{provider:'codex-cli',choices:Object.fromEntries(['lead','explorer','consultant','builder','reviewer'].map(role=>[role,{model:'inherit'}]))})
-    assert.equal(modelMismatch.isError,true)
-    assert.equal(dto(modelMismatch).code,'provider_mismatch')
-    assert.equal(dto(modelMismatch).data?.currentProvider,'grok-cli')
-    assert.deepEqual(readFileSync(configFile),beforeModelsConfig)
-    assert.deepEqual(readFileSync(join(cwd,'agent-harness-kit.config.local.json')),beforeModelsOverlay)
+    await assert.rejects(() => call('ahk.models',{}), /not found/)
     const exported=await call('ahk.export',{format:'json'})
     assert.equal(dto(exported).ok,true,JSON.stringify(exported.content))
     const exportPath=String(dto(exported).data?.path)

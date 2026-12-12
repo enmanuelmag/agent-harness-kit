@@ -1,6 +1,6 @@
 import type { Provider } from '@/types'
 
-export type DelegationAudience = 'lead' | 'coordination-skill'
+export type DelegationAudience = 'engineer' | 'coordination-skill'
 
 export type ProviderDelegationGuidance = {
   invoke: readonly string[]
@@ -79,7 +79,7 @@ export const PROVIDER_DELEGATION_GUIDANCE: Readonly<Record<Provider, ProviderDel
  */
 export function renderDelegationGuidance(
   provider: Provider,
-  _audience: DelegationAudience = 'lead'
+  _audience: DelegationAudience = 'engineer'
 ): string {
   const guidance = PROVIDER_DELEGATION_GUIDANCE[provider]
   if (!guidance) return ''

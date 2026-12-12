@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -7,7 +6,6 @@ import { describe, test } from 'node:test'
 import { applyConfigDefaults } from '@/commands/init-helpers'
 import { getDoctorStatus } from '@/core/doctor'
 import { cursorReadonly, grokToolsAllowlist } from '@/core/materializer/agent-restrictions'
-import { codexAgentFiles } from '@/core/materializer/codex-cli'
 import { getMaterializer } from '@/core/materializer/index'
 import {
   ensureTomlTopLevelKey,
@@ -23,15 +21,12 @@ import {
 import { writeSkills } from '@/core/materializer/scaffold-utils'
 import {
   __configObjectForTests,
-  agentBuilder,
-  agentBuilderToml,
   agentConsultant,
   agentConsultantToml,
+  agentEngineer,
+  agentEngineerAsDefaultToml,
   agentExplorer,
   agentExplorerToml,
-  agentLead,
-  agentLeadAsDefaultToml,
-  agentLeadToml,
   agentReviewer,
   agentReviewerToml,
   agentsMd,
@@ -47,7 +42,7 @@ import {
 } from '@/core/materializer/templates'
 import { pkg } from '@/core/package-data'
 
-import type { CodexAgentModelChoice, Provider } from '@/types'
+import type { Provider } from '@/types'
 
 const TMP = join(import.meta.dirname, '../../.tmp-templates')
 
@@ -61,13 +56,13 @@ function teardown() {
 describe('agent capability hints', () => {
   test('preserve YAML frontmatter before inserting hints into the Markdown body', () => {
     const hinted = agentExplorer({ projectName: 'demo' }, '- Context7 is available')
-    const result = translateFrontmatterForClaudeCode(hinted, 'explorer', { model: 'sonnet' })
+    const result = translateFrontmatterForClaudeCode(hinted, 'explorer')
 
     assert.match(result, /^---\nname: explorer\ndescription: >\n/)
-    assert.match(result, /^model: sonnet$/m)
+    assert.doesNotMatch(result, /^(model|effort):/m)
     assert.match(result, /^disallowedTools:\n  - Write\n  - Edit$/m)
     assert.doesNotMatch(result, /^tools:/m)
-    assert.ok(result.indexOf('## Available Research Tools') > result.indexOf('# Explorer Agent'))
+    assert.match(result, /# Explorer .*demo[\s\S]*## Available Research Tools/)
   })
 })
 
@@ -318,81 +313,24 @@ describe('mergeCodexConfigToml', () => {
     teardown()
   })
 
-  // ─── task #81: top-level model / model_reasoning_effort default ───────────
-
-  test('fresh file gets top-level model + model_reasoning_effort defaults, before any [section]', () => {
+  test('fresh and repeated merges leave native model resolution to the host', () => {
     setupLocalInstall()
     const path = join(TMP, 'config-model-default.toml')
     mergeCodexConfigToml(path, 3456, TMP)
-    const content = readFileSync(path, 'utf8')
-    assert.match(content, /^model = "gpt-5\.6-terra"$/m)
-    assert.match(content, /^model_reasoning_effort = "medium"$/m)
-    // Both keys must land BEFORE the first [section] header — anywhere else
-    // would risk them being swallowed into that section by a TOML parser.
-    const modelIdx = content.indexOf('model = "gpt-5.6-terra"')
-    const sectionIdx = content.indexOf('[mcp_servers.agent-harness-kit]')
-    assert.ok(modelIdx < sectionIdx && modelIdx !== -1 && sectionIdx !== -1)
+    const first = readFileSync(path, 'utf8')
+    assert.doesNotMatch(first, /^\s*model(?:_reasoning_effort)?\s*=/m)
+    mergeCodexConfigToml(path, 3456, TMP)
+    assert.equal(readFileSync(path, 'utf8'), first)
     teardown()
   })
 
-  test('an explicit lead selection becomes the matching project default', () => {
+  test('preserves native settings even when they match a former AHK default', () => {
     setupLocalInstall()
-    const path = join(TMP, 'config-selected-lead.toml')
-    mergeCodexConfigToml(path, 3456, TMP, 'npm', { model: 'gpt-6.1-sol', effort: 'high' })
-    const content = readFileSync(path, 'utf8')
-    assert.match(content, /^model = "gpt-6\.1-sol"$/m)
-    assert.match(content, /^model_reasoning_effort = "high"$/m)
-    teardown()
-  })
-
-  test('an explicit lead selection replaces prior generated project defaults', () => {
-    setupLocalInstall()
-    const path = join(TMP, 'config-selected-lead-replace.toml')
+    const path = join(TMP, 'config-model-existing.toml')
+    const native = 'model = "gpt-5.6-terra"\nmodel_reasoning_effort = "medium"\n'
+    writeFileSync(path, native + '[mcp_servers.agent-harness-kit]\ncommand = "old"\n')
     mergeCodexConfigToml(path, 3456, TMP)
-    mergeCodexConfigToml(path, 3456, TMP, 'npm', { model: 'gpt-6.1-sol', effort: 'high' })
-    const content = readFileSync(path, 'utf8')
-    assert.match(content, /^model = "gpt-6\.1-sol"$/m)
-    assert.match(content, /^model_reasoning_effort = "high"$/m)
-    assert.doesNotMatch(content, /gpt-5\.6-terra/)
-    teardown()
-  })
-
-  test('re-running mergeCodexConfigToml is idempotent — defaults are not duplicated', () => {
-    setupLocalInstall()
-    const path = join(TMP, 'config-model-idempotent.toml')
-    mergeCodexConfigToml(path, 3456, TMP)
-    mergeCodexConfigToml(path, 3456, TMP)
-    const content = readFileSync(path, 'utf8')
-    assert.equal(content.match(/^model = /gm)?.length, 1)
-    assert.equal(content.match(/^model_reasoning_effort = /gm)?.length, 1)
-    teardown()
-  })
-
-  test('a user-edited model default is preserved across re-runs — merge never overwrites it', () => {
-    setupLocalInstall()
-    const path = join(TMP, 'config-model-preserved.toml')
-    mergeCodexConfigToml(path, 3456, TMP)
-    // Simulate the user hand-editing their model choice.
-    let content = readFileSync(path, 'utf8')
-    content = content.replace('model = "gpt-5.6-terra"', 'model = "gpt-5.6-sol"')
-    writeFileSync(path, content, 'utf8')
-
-    mergeCodexConfigToml(path, 3456, TMP)
-    const after = readFileSync(path, 'utf8')
-    assert.match(after, /^model = "gpt-5\.6-sol"$/m)
-    assert.doesNotMatch(after, /gpt-5\.6-terra/)
-    teardown()
-  })
-
-  test('a file whose first line is already the [mcp_servers...] section still gets top-level defaults inserted before it', () => {
-    setupLocalInstall()
-    const path = join(TMP, 'config-model-first-line-section.toml')
-    writeFileSync(path, '[mcp_servers.agent-harness-kit]\ncommand = "old"\n')
-    mergeCodexConfigToml(path, 3456, TMP)
-    const content = readFileSync(path, 'utf8')
-    const modelIdx = content.indexOf('model = "gpt-5.6-terra"')
-    const sectionIdx = content.indexOf('[mcp_servers.agent-harness-kit]')
-    assert.ok(modelIdx !== -1 && sectionIdx !== -1 && modelIdx < sectionIdx)
+    assert.ok(readFileSync(path, 'utf8').includes(native))
     teardown()
   })
 })
@@ -623,14 +561,14 @@ describe('translateFrontmatterForOpenCode — permission translation', () => {
   })
 
   test('emits ONLY edit — OpenCode has no separate write permission', () => {
-    const result = translateFrontmatterForOpenCode(`---\nname: lead\n---\n\n# Body\n`, 'lead')
+    const result = translateFrontmatterForOpenCode(`---\nname: explorer\n---\n\n# Body\n`, 'explorer')
     assert.doesNotMatch(result, /^\s+write:/m)
     assert.doesNotMatch(result, /^\s+patch:/m)
     assert.equal(result.match(/^\s+\w+: deny$/gm)?.length, 1)
   })
 
-  test('builder (unrestricted) emits no permission block at all', () => {
-    const result = translateFrontmatterForOpenCode(`---\nname: builder\n---\n\n# Body\n`, 'builder')
+  test('engineer (unrestricted) emits no permission block at all', () => {
+    const result = translateFrontmatterForOpenCode(`---\nname: engineer\n---\n\n# Body\n`, 'engineer')
     assert.doesNotMatch(result, /^permission:/m)
     assert.doesNotMatch(result, /^tools:/m)
   })
@@ -663,32 +601,31 @@ describe('translateFrontmatterForCursor — readonly deny-style translation', ()
   test('sets readonly without a tools allowlist for no-write roles', () => {
     const result = translateFrontmatterForCursor(
       '---\nname: explorer\ndescription: >\n  Explore the codebase.\n---\n\n# Body\n',
-      'explorer',
-      { model: 'claude-opus-5[effort=high]' }
+      'explorer'
     )
     assert.ok(result.includes('readonly: true'))
-    assert.ok(result.includes('model: claude-opus-5[effort=high]'))
+    assert.doesNotMatch(result, /^(model|effort):/m)
     assert.ok(result.includes("Use proactively when this role's responsibility applies."))
     assert.ok(!result.includes('tools:'))
   })
-  test('keeps builder unrestricted', () => {
+  test('keeps engineer unrestricted', () => {
     const result = translateFrontmatterForCursor(
-      '---\nname: builder\nreadonly: true\n---\n\n# Body\n',
-      'builder'
+      '---\nname: engineer\nreadonly: true\n---\n\n# Body\n',
+      'engineer'
     )
     assert.ok(!result.includes('readonly:'))
     assert.ok(!result.includes('tools:'))
   })
   test('matches role restriction policy', () => {
-    assert.equal(cursorReadonly('lead'), true)
-    assert.equal(cursorReadonly('builder'), false)
+    assert.equal(cursorReadonly('explorer'), true)
+    assert.equal(cursorReadonly('engineer'), false)
   })
 })
 
 describe('translateFrontmatterForGrok — tools allowlist translation', () => {
   // Grok's `tools:` frontmatter field is an ALLOWLIST (the inverse shape of
   // Claude's `disallowedTools` denylist) — a no-write role must enumerate
-  // everything it IS allowed, while the unrestricted 'none' role (builder)
+  // everything it IS allowed, while the unrestricted 'none' role (engineer)
   // omits the key entirely so it inherits every tool. No direct unit test of
   // grokToolsAllowlist() exists elsewhere, so this exercises it indirectly
   // through the translator's output, mirroring the OpenCode block above.
@@ -712,10 +649,10 @@ describe('translateFrontmatterForGrok — tools allowlist translation', () => {
     assert.doesNotMatch(result, /^\s+- Edit$/m)
   })
 
-  test('builder (unrestricted, "none") emits no tools: key at all', () => {
-    const result = translateFrontmatterForGrok(`---\nname: builder\n---\n\n# Body\n`, 'builder')
+  test('engineer (unrestricted, "none") emits no tools: key at all', () => {
+    const result = translateFrontmatterForGrok(`---\nname: engineer\n---\n\n# Body\n`, 'engineer')
     assert.doesNotMatch(result, /^tools:/m)
-    assert.equal(grokToolsAllowlist('builder').length, 0)
+    assert.equal(grokToolsAllowlist('engineer').length, 0)
   })
 
   test('never emits the denylist-shaped disallowedTools key', () => {
@@ -1036,200 +973,35 @@ describe('configJson — loaded by loadConfig()', () => {
 
 describe('agent*Toml — no opts → still no model line', () => {
   const generators: [string, () => string][] = [
-    ['lead', () => agentLeadToml({ projectName: 'demo' })],
     ['explorer', () => agentExplorerToml({ projectName: 'demo' })],
     ['consultant', () => agentConsultantToml({ projectName: 'demo' })],
-    ['builder', () => agentBuilderToml({ projectName: 'demo' })],
+    ['engineer', () => agentEngineerAsDefaultToml({ projectName: 'demo' })],
     ['reviewer', () => agentReviewerToml({ projectName: 'demo' })],
-    ['default (native lead)', () => agentLeadAsDefaultToml({ projectName: 'demo' })],
   ]
 
   for (const [role, generate] of generators) {
     test(`${role}: no model = line`, () => {
-      assert.doesNotMatch(generate(), /model\s*=/)
+      assert.doesNotMatch(generate(), /^(model|model_reasoning_effort)\s*=/m)
     })
   }
 
   test('sandbox_mode survives — removing model must not disturb the real restriction', () => {
     assert.match(agentExplorerToml({ projectName: 'demo' }), /sandbox_mode = "danger-full-access"/)
-    assert.match(agentBuilderToml({ projectName: 'demo' }), /sandbox_mode = "danger-full-access"/)
+    assert.match(agentEngineerAsDefaultToml({ projectName: 'demo' }), /sandbox_mode = "danger-full-access"/)
   })
 })
 
-// ahk init's per-role Codex model+effort prompt (`promptCodexAgentModels`,
-// Codex CLI only) writes straight into each role's generated TOML via this
-// opts param — never into config.toml. These tests cover every real role
-// getting its own correct model/effort lines with no cross-role leakage,
-// modeled on the Claude equivalent (`translateFrontmatterForClaudeCode —
-// per-role model injection`, above).
-describe('agent*Toml — per-role model + effort injection', () => {
-  const generators: [string, (opts?: CodexAgentModelChoice) => string][] = [
-    ['lead', (opts) => agentLeadToml({ projectName: 'demo' }, opts)],
-    ['explorer', (opts) => agentExplorerToml({ projectName: 'demo' }, opts)],
-    ['consultant', (opts) => agentConsultantToml({ projectName: 'demo' }, opts)],
-    ['builder', (opts) => agentBuilderToml({ projectName: 'demo' }, opts)],
-    ['reviewer', (opts) => agentReviewerToml({ projectName: 'demo' }, opts)],
-  ]
-
-  for (const [role, generate] of generators) {
-    test(`${role}: opts with model + effort → emits both lines with exact keys`, () => {
-      const result = generate({ model: 'gpt-5.6-sol', effort: 'high' })
-      assert.match(result, /^model = "gpt-5\.6-sol"$/m)
-      assert.match(result, /^model_reasoning_effort = "high"$/m)
-    })
-
-    test(`${role}: opts with model only → emits model, no effort line`, () => {
-      const result = generate({ model: 'gpt-5.4' })
-      assert.match(result, /^model = "gpt-5\.4"$/m)
-      assert.doesNotMatch(result, /model_reasoning_effort/)
-    })
-
-    test(`${role}: opts with effort only → emits effort, no model line`, () => {
-      const result = generate({ effort: 'xhigh' })
-      assert.doesNotMatch(result, /^model = /m)
-      assert.match(result, /^model_reasoning_effort = "xhigh"$/m)
-    })
-
-    test(`${role}: undefined opts → no model/effort line (same as no-opts case)`, () => {
-      const result = generate(undefined)
-      assert.doesNotMatch(result, /model\s*=/)
-    })
-
-    test(`${role}: opts with empty-string model/effort → never emits an empty value`, () => {
-      // Empty string is not a real reasoning-effort value — the cast below
-      // simulates a defensive/malformed caller to prove the runtime guard
-      // (not just the type system) rejects it, since Codex's own parser
-      // explicitly errors on an empty effort string.
-      const result = generate({ model: '', effort: '' as CodexAgentModelChoice['effort'] })
-      assert.doesNotMatch(result, /model\s*=\s*""/)
-      assert.doesNotMatch(result, /model_reasoning_effort/)
-      assert.doesNotMatch(result, /^model = /m)
-    })
+test('Claude role translation leaves model and effort unset', () => {
+  for (const role of ['engineer', 'explorer', 'reviewer', 'consultant'] as const) {
+    const result = translateFrontmatterForClaudeCode(`---\nname: ${role}\n---\nBody\n`, role)
+    assert.doesNotMatch(result, /^(model|effort):/m)
   }
-
-  test('no cross-role contamination — choosing sol/high for builder must not affect explorer', () => {
-    const builderResult = agentBuilderToml(
-      { projectName: 'demo' },
-      { model: 'gpt-5.6-sol', effort: 'high' }
-    )
-    const explorerResult = agentExplorerToml(
-      { projectName: 'demo' },
-      { model: 'gpt-5.6-sol', effort: 'high' }
-    )
-    assert.match(builderResult, /^model = "gpt-5\.6-sol"$/m)
-    assert.match(explorerResult, /^model = "gpt-5\.6-sol"$/m)
-    const reviewerNoOpts = agentReviewerToml({ projectName: 'demo' })
-    assert.doesNotMatch(reviewerNoOpts, /model\s*=/)
-  })
-
-  test('sandbox_mode is unaffected by model/effort injection', () => {
-    assert.match(
-      agentExplorerToml({ projectName: 'demo' }, { model: 'gpt-5.6-luna', effort: 'low' }),
-      /sandbox_mode = "danger-full-access"/
-    )
-    assert.match(
-      agentBuilderToml({ projectName: 'demo' }, { model: 'gpt-5.6-luna', effort: 'low' }),
-      /sandbox_mode = "danger-full-access"/
-    )
-  })
-
-  test('default.toml (native lead) also accepts opts, mirroring agentLeadToml', () => {
-    const result = agentLeadAsDefaultToml(
-      { projectName: 'demo' },
-      { model: 'gpt-5.5', effort: 'minimal' }
-    )
-    assert.match(result, /^model = "gpt-5\.5"$/m)
-    assert.match(result, /^model_reasoning_effort = "minimal"$/m)
-  })
-})
-
-// task #81: codexAgentFiles (exported from codex-cli.ts, mirroring
-// claudeAgentFiles) is the pure entry point `ahk init`/tests use — no
-// @clack/prompts mocking anywhere in this repo (see models.test.ts).
-describe('codexAgentFiles — direct export, per-role model+effort map', () => {})
-
-describe('translateFrontmatterForClaudeCode — no model line by default', () => {
-  const input = `---\nname: explorer\ndescription: some desc\n---\n\n# Body content\n`
-
-  test('no opts → no model: line is injected', () => {
-    assert.doesNotMatch(translateFrontmatterForClaudeCode(input, 'explorer'), /^model:/m)
-  })
-
-  test("opts.model 'inherit' → no model: line is injected", () => {
-    assert.doesNotMatch(
-      translateFrontmatterForClaudeCode(input, 'explorer', { model: 'inherit' }),
-      /^model:/m
-    )
-  })
-
-  test('a user-authored model: line is preserved, not stripped or rewritten', () => {
-    // The whole point of user ownership: --force regenerates from the template,
-    // but the translator itself must never touch a model line it finds.
-    const withModel = `---\nname: explorer\nmodel: opus\ndescription: some desc\n---\n\n# Body\n`
-    const result = translateFrontmatterForClaudeCode(withModel, 'explorer')
-    assert.match(result, /^model: opus$/m)
-  })
-
-  test('disallowedTools block is still emitted', () => {
-    const result = translateFrontmatterForClaudeCode(input, 'explorer')
-    assert.match(result, /^disallowedTools:\n  - Write\n  - Edit$/m)
-  })
-})
-
-// ahk init's per-role model prompt (Claude Code only) writes straight into each
-// role's generated frontmatter via this opts.model param — never into config.
-// These tests cover every real role (lead/explorer/consultant/builder/reviewer)
-// getting its own correct model: line with no cross-role leakage.
-describe('translateFrontmatterForClaudeCode — per-role model injection', () => {
-  const roles = ['lead', 'explorer', 'consultant', 'builder', 'reviewer'] as const
-  const fm = (name: string) => `---\nname: ${name}\ndescription: some desc\n---\n\n# Body content\n`
-
-  for (const role of roles) {
-    for (const model of ['haiku', 'sonnet', 'opus', 'fable']) {
-      test(`${role} with opts.model '${model}' → emits model: ${model}`, () => {
-        const result = translateFrontmatterForClaudeCode(fm(role), role, { model })
-        assert.match(result, new RegExp(`^model: ${model}$`, 'm'))
-      })
-    }
-
-    test(`${role} with opts.model 'inherit' → no model: line`, () => {
-      assert.doesNotMatch(
-        translateFrontmatterForClaudeCode(fm(role), role, { model: 'inherit' }),
-        /^model:/m
-      )
-    })
-  }
-
-  test('no cross-role contamination — choosing opus for builder must not affect explorer', () => {
-    const builderResult = translateFrontmatterForClaudeCode(fm('builder'), 'builder', {
-      model: 'opus',
-    })
-    const explorerResult = translateFrontmatterForClaudeCode(fm('explorer'), 'explorer', {
-      model: 'opus',
-    })
-    assert.match(builderResult, /^model: opus$/m)
-    assert.match(explorerResult, /^model: opus$/m)
-    // Calling for one role with a model set must never inject into another
-    // role's output when that role's own call passes no model.
-    const reviewerNoModel = translateFrontmatterForClaudeCode(fm('reviewer'), 'reviewer')
-    assert.doesNotMatch(reviewerNoModel, /^model:/m)
-  })
-
-  test('disallowedTools is unaffected by model injection — builder (unrestricted) still emits none', () => {
-    const result = translateFrontmatterForClaudeCode(fm('builder'), 'builder', { model: 'opus' })
-    assert.doesNotMatch(result, /disallowedTools/)
-  })
-
-  test('disallowedTools is unaffected by model injection — reviewer (no-write) still emits its denylist', () => {
-    const result = translateFrontmatterForClaudeCode(fm('reviewer'), 'reviewer', { model: 'haiku' })
-    assert.match(result, /^disallowedTools:\n  - Write\n  - Edit$/m)
-  })
 })
 
 describe('translateFrontmatterForClaudeCode — denylist translation', () => {
   const fm = (name: string) => `---\nname: ${name}\ndescription: some desc\n---\n\n# Body content\n`
 
-  for (const role of ['lead', 'explorer', 'consultant', 'reviewer'] as const) {
+  for (const role of ['explorer', 'consultant', 'reviewer'] as const) {
     test(`${role} (no-write) emits disallowedTools as a YAML block sequence`, () => {
       const result = translateFrontmatterForClaudeCode(fm(role), role)
       assert.match(result, /^disallowedTools:\n  - Write\n  - Edit$/m)
@@ -1238,13 +1010,13 @@ describe('translateFrontmatterForClaudeCode — denylist translation', () => {
     })
   }
 
-  test('builder (unrestricted) emits no disallowedTools at all', () => {
-    const result = translateFrontmatterForClaudeCode(fm('builder'), 'builder')
+  test('engineer (unrestricted) emits no disallowedTools at all', () => {
+    const result = translateFrontmatterForClaudeCode(fm('engineer'), 'engineer')
     assert.doesNotMatch(result, /disallowedTools/)
   })
 
   test('tools is omitted entirely so the agent inherits Task and all mcp__ tools', () => {
-    for (const role of ['lead', 'explorer', 'consultant', 'builder', 'reviewer'] as const) {
+    for (const role of ['explorer', 'consultant', 'engineer', 'reviewer'] as const) {
       const result = translateFrontmatterForClaudeCode(fm(role), role)
       assert.doesNotMatch(result, /^tools:/m, `${role} must not pin an allowlist`)
       assert.doesNotMatch(
@@ -1270,22 +1042,21 @@ describe('translateFrontmatterForClaudeCode — denylist translation', () => {
   })
 
   test('body content survives translation untouched', () => {
-    const result = translateFrontmatterForClaudeCode(fm('lead'), 'lead')
+    const result = translateFrontmatterForClaudeCode(fm('explorer'), 'explorer')
     assert.ok(result.includes('# Body content'))
     assert.ok(result.includes('description: some desc'))
   })
 })
 
 describe('agent*Toml — sandbox_mode and restriction reinforcement (Codex CLI)', () => {
-  // task #83: all 5 Codex roles run fully unsandboxed (danger-full-access) by
+  // task #83: all 4 Codex roles run fully unsandboxed (danger-full-access) by
   // deliberate, user-chosen project configuration. This is the actual
   // behavior change — every role, not just one, must emit it.
-  test('ALL 5 roles get sandbox_mode = "danger-full-access"', () => {
+  test('ALL 4 roles get sandbox_mode = "danger-full-access"', () => {
     const generators: [string, () => string][] = [
-      ['lead', () => agentLeadToml({ projectName: 'demo' })],
       ['explorer', () => agentExplorerToml({ projectName: 'demo' })],
       ['consultant', () => agentConsultantToml({ projectName: 'demo' })],
-      ['builder', () => agentBuilderToml({ projectName: 'demo' })],
+      ['engineer', () => agentEngineerAsDefaultToml({ projectName: 'demo' })],
       ['reviewer', () => agentReviewerToml({ projectName: 'demo' })],
     ]
     for (const [, generate] of generators) {
@@ -1305,8 +1076,8 @@ describe('agent*Toml — sandbox_mode and restriction reinforcement (Codex CLI)'
     assert.match(instructions, /MUST NOT create, modify, or delete any file/)
   })
 
-  test('builder instructions carry no read-only notice', () => {
-    const out = agentBuilderToml({ projectName: 'demo' })
+  test('engineer instructions carry no read-only notice', () => {
+    const out = agentEngineerAsDefaultToml({ projectName: 'demo' })
     assert.doesNotMatch(out, /MUST NOT create, modify, or delete any file/)
   })
 
@@ -1357,7 +1128,7 @@ describe('doctor.ts — agent files are existence-checked only', () => {
     try {
       await buildProject(dir)
       const status = await getDoctorStatus(dir)
-      assert.equal(status.agents.length, 5)
+      assert.equal(status.agents.length, 4)
       for (const agent of status.agents) {
         assert.equal(agent.status, 'ok', `${agent.name} should be ok`)
       }
@@ -1413,12 +1184,12 @@ describe('doctor.ts — agent files are existence-checked only', () => {
     const dir = makeTmp('deleted')
     try {
       await buildProject(dir)
-      rmSync(join(dir, '.claude/agents/builder.md'))
+      rmSync(join(dir, '.claude/agents/engineer.md'))
 
       const status = await getDoctorStatus(dir)
-      assert.equal(status.agents.find((a) => a.name === 'builder')?.status, 'missing')
+      assert.equal(status.agents.find((a) => a.name === 'engineer')?.status, 'missing')
       // Unrelated agents stay ok.
-      assert.equal(status.agents.find((a) => a.name === 'lead')?.status, 'ok')
+      assert.equal(status.agents.find((a) => a.name === 'explorer')?.status, 'ok')
     } finally {
       cleanup()
     }
@@ -1428,7 +1199,7 @@ describe('doctor.ts — agent files are existence-checked only', () => {
     const dir = makeTmp('never-outdated')
     try {
       await buildProject(dir)
-      for (const name of ['lead', 'explorer', 'consultant', 'builder', 'reviewer']) {
+      for (const name of ['explorer', 'consultant', 'engineer', 'reviewer']) {
         writeFileSync(join(dir, `.claude/agents/${name}.md`), 'clobbered\n', 'utf8')
       }
       const status = await getDoctorStatus(dir)
@@ -1508,24 +1279,13 @@ describe('configTs — no `agents` key', () => {
 })
 
 describe('agent prompt text — no path placeholders (task #59)', () => {
-  test('builder startup uses the bounded handoff protocol, not full history', () => {
-    for (const prompt of [
-      agentBuilder({ projectName: 'demo' }),
-      agentBuilderToml({ projectName: 'demo' }),
-    ]) {
-      assert.match(prompt, /actions\.handoff\.get\(taskId, recipient: 'builder'\)/)
-      assert.doesNotMatch(prompt, /Read ALL previous actions/)
-      assert.match(prompt, /Reserve `actions\.get\(taskId\)` for audit or diagnosis only/)
+  test('Engineer can work directly and requests review for risky changes', () => {
+    for (const prompt of [agentEngineer({ projectName: 'demo' }), agentEngineerAsDefaultToml({projectName:'demo'})]) {
+      assert.doesNotMatch(prompt, /\{\{projectName\}\}|handoff addressed to engineer/i)
+      assert.match(prompt, /tasks\.review\.require/)
+      assert.match(prompt, /destructive migrations/)
+      assert.match(prompt, /directly/i)
     }
-  })
-
-  test('the builder prompt states its scope without an uninterpolated placeholder', () => {
-    const builder = agentBuilderToml({ projectName: 'demo' })
-    assert.doesNotMatch(builder, /\{\{writablePaths\}\}/)
-    assert.doesNotMatch(builder, /\{\{allowedPaths\}\}/)
-    // sandbox_mode is danger-full-access for every role (task #83) — no
-    // longer OS-enforced, but still the emitted value that must remain.
-    assert.match(builder, /sandbox_mode = "danger-full-access"/)
   })
 
   test('the explorer prompt carries no path placeholder and is unsandboxed (task #83)', () => {
@@ -1559,17 +1319,16 @@ describe('traceability removal from generated instructions', () => {
   })
 
   test('all role templates omit logger tools', () => {
-    assertOmitsTraceability(agentLead({ projectName: 'demo' }), 'agentLead()')
+    assertOmitsTraceability(agentEngineer({ projectName: 'demo' }), 'agentEngineer()')
     assertOmitsTraceability(agentExplorer({ projectName: 'demo' }), 'agentExplorer()')
-    assertOmitsTraceability(agentBuilder({ projectName: 'demo' }), 'agentBuilder()')
     assertOmitsTraceability(agentReviewer({ projectName: 'demo' }), 'agentReviewer()')
   })
 
   test('reviewer retains acceptance guidance without logger mandates', () => {
     const reviewer = agentReviewer({ projectName: 'demo' })
     assertOmitsTraceability(reviewer, 'agentReviewer()')
-    assert.match(reviewer, /tasks\.acceptance\.update\(criterionId\)/)
-    assert.match(reviewer, /one per criterion/)
+    assert.match(reviewer, /actions\.review\.verdict/)
+    assert.match(reviewer, /acceptance criteria/)
   })
 })
 
@@ -1847,15 +1606,15 @@ describe('ahk-test — content assertions on essential contract phrases', () => 
     assert.ok(content.includes('Source of expectation'), 'matrix must have Source column')
   })
 
-  test('ambiguity gate before Builder writes', () => {
+  test('ambiguity gate before Engineer writes', () => {
     assert.ok(
       content.includes('Stop and ask the user before any write'),
       'must stop before writing on ambiguity'
     )
   })
 
-  test('Builder restricted to __tests__/ directory', () => {
-    assert.ok(content.includes('__tests__/'), 'Builder must place tests inside __tests__/')
+  test('Engineer restricted to __tests__/ directory', () => {
+    assert.ok(content.includes('__tests__/'), 'Engineer must place tests inside __tests__/')
   })
 
   test('prohibitions listed', () => {
@@ -1893,6 +1652,9 @@ describe('canonical skills — materialized by all five providers', () => {
   const ALL_SKILLS = [
     'ahk-docs',
     'ahk-ask',
+    'ahk-explore',
+    'ahk-implement',
+    'ahk-verify',
     'ahk-consultant',
     'ahk-triage',
     'ahk-review',
@@ -1949,6 +1711,9 @@ describe('canonical skill frontmatter', () => {
   const ALL_SKILLS = [
     'ahk-docs',
     'ahk-ask',
+    'ahk-explore',
+    'ahk-implement',
+    'ahk-verify',
     'ahk-consultant',
     'ahk-triage',
     'ahk-review',
@@ -1960,7 +1725,7 @@ describe('canonical skill frontmatter', () => {
     'ahk-fix',
   ]
 
-  test('all eleven descriptions are valid plain YAML scalars', () => {
+  test('all skill descriptions are valid plain YAML scalars', () => {
     for (const skillName of ALL_SKILLS) {
       const content = readFileSync(join(SKILL_ROOT, skillName, 'SKILL.md'), 'utf8')
       const frontmatter = content.match(/^---\n([\s\S]*?)\n---\n/)?.[1]
@@ -1980,11 +1745,11 @@ describe('canonical skill frontmatter', () => {
 // ─── research-policy — content assertions on essential phrases ──────────────
 
 describe('research-policy — content assertions on essential phrases', () => {
-  test('lead template contains research trigger section', () => {
-    const lead = agentLead({ projectName: 'demo' })
-    assert.ok(lead.includes('Research IS required'))
-    assert.ok(lead.includes('Research is NOT required'))
-    assert.ok(lead.includes('library, framework, SDK, API, CLI, cloud service'))
+  test('Engineer template contains research trigger section', () => {
+    const primary = agentEngineer({ projectName: 'demo' })
+    assert.ok(primary.includes('Research IS required'))
+    assert.ok(primary.includes('Research is NOT required'))
+    assert.ok(primary.includes('libraries, frameworks, SDKs, APIs, CLI tools, cloud services'))
   })
 
   test('explorer template contains version mapping section', () => {
@@ -2001,25 +1766,25 @@ describe('research-policy — content assertions on essential phrases', () => {
     assert.ok(consultant.includes('Dependency-Impact Conclusion'))
   })
 
-  test('builder template contains dependency handling section', () => {
-    const builder = agentBuilder({ projectName: 'demo' })
+  test('engineer template contains dependency handling section', () => {
+    const engineer = agentEngineer({ projectName: 'demo' })
     assert.ok(
-      builder.includes('Handle dependency changes') || builder.includes('dependency changes')
+      engineer.includes('Handle dependency changes') || engineer.includes('dependency changes')
     )
   })
 
   test('reviewer template contains dependency block criteria', () => {
     const reviewer = agentReviewer({ projectName: 'demo' })
-    assert.ok(reviewer.includes('dependency-related') || reviewer.includes('Dependency-related'))
+    assert.ok(reviewer.includes('installed version'))
     assert.ok(reviewer.includes('dependency-impact') || reviewer.includes('Dependency impact'))
   })
 
   test('research policy sections are present in all agent templates', () => {
-    const lead = agentLead({ projectName: 'demo' })
-    assert.ok(lead.includes('Research IS required'), 'lead must have research IS required')
-    assert.ok(lead.includes('Research is NOT required'), 'lead must have research NOT required')
-    assert.ok(lead.includes('Context7 library IDs'), 'lead must mention Context7')
-    assert.ok(lead.includes('Mintlify Index'), 'lead must mention Mintlify Index')
+    const primary = agentEngineer({ projectName: 'demo' })
+    assert.ok(primary.includes('Research IS required'), 'Engineer must have research IS required')
+    assert.ok(primary.includes('Research is NOT required'), 'Engineer must have research NOT required')
+    assert.ok(primary.includes('Context7'), 'Engineer must mention Context7')
+    assert.ok(primary.includes('Mintlify Index'), 'Engineer must mention Mintlify Index')
 
     const explorer = agentExplorer({ projectName: 'demo' })
     assert.ok(
@@ -2039,10 +1804,10 @@ describe('research-policy — content assertions on essential phrases', () => {
       'consultant must have impact conclusion'
     )
 
-    const builder = agentBuilder({ projectName: 'demo' })
+    const engineer = agentEngineer({ projectName: 'demo' })
     assert.ok(
-      builder.includes('Handle dependency changes') || builder.includes('dependency changes'),
-      'builder must have dependency handling'
+      engineer.includes('Handle dependency changes') || engineer.includes('dependency changes'),
+      'engineer must have dependency handling'
     )
 
     const reviewer = agentReviewer({ projectName: 'demo' })

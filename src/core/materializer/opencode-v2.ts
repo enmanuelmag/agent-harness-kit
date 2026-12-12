@@ -2,16 +2,15 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { openCodeV2ChoiceSchema } from '@/schema/opencode-v2'
-
 import { restrictionFor } from './agent-restrictions'
 import { renderDelegationGuidance } from './delegation-guidance'
+import { legacyAgentFiles } from './native-agent-path'
 import { opencodeAgentFiles } from './opencode'
 import { prepareOpenCodeV2Config, safeOpenCodePath, writeOpenCodeV2Config } from './opencode-v2-config'
 import { buildCapabilityHints } from './provider-research-capabilities'
-import { appendGitignore, ensureNativeHealthScaffold, reconcileGeneratedFiles, writeAgentFiles, writeSkills } from './scaffold-utils'
+import { appendGitignore, ensureNativeHealthScaffold, preflightLegacyRoles,reconcileGeneratedFiles, writeAgentFiles, writeSkills } from './scaffold-utils'
 import { CANONICAL_SKILLS } from './skill-migrations'
-import { agentBuilder, agentConsultant, agentExplorer, agentLead, agentReviewer, agentsMd } from './templates'
+import { agentConsultant, agentEngineer, agentExplorer, agentReviewer, agentsMd } from './templates'
 
 import type { AgentName } from './agent-restrictions'
 import type { BuildMaterializerOptions, BuildReport, Materializer } from './index'
@@ -20,26 +19,24 @@ import type { HarnessConfig, ScaffoldOptions } from '@/types'
 export function openCodeV2Permissions(role: AgentName) {
   const rules: { action: string; resource: string; effect: 'allow' | 'deny' | 'ask' }[] = [
     { action: 'edit', resource: '*', effect: restrictionFor(role) === 'no-write' ? 'deny' : 'allow' },
-    { action: 'shell', resource: '*', effect: role === 'builder' ? 'ask' : 'deny' },
+    { action: 'shell', resource: '*', effect: role === 'engineer' ? 'ask' : 'deny' },
     { action: 'subagent', resource: '*', effect: 'deny' },
   ]
-  if (role === 'lead') for (const child of ['explorer', 'consultant', 'builder', 'reviewer']) rules.push({ action: 'subagent', resource: child, effect: 'allow' })
-  if (role !== 'builder') for (const command of ['pwd', 'git status', 'git status --short', 'git diff --no-ext-diff', 'git log -n 20']) rules.push({ action: 'shell', resource: command, effect: 'allow' })
+  if (role === 'engineer') for (const child of ['explorer', 'consultant', 'reviewer']) rules.push({ action: 'subagent', resource: child, effect: 'allow' })
+  if (role !== 'engineer') for (const command of ['pwd', 'git status', 'git status --short', 'git diff --no-ext-diff', 'git log -n 20']) rules.push({ action: 'shell', resource: command, effect: 'allow' })
   if (role === 'reviewer') for (const command of ['pnpm test', 'npm test', 'pnpm run typecheck', 'npm run typecheck', 'pnpm run lint:check', 'npm run lint:check', 'pnpm run build', 'npm run build', 'bash health.sh']) rules.push({ action: 'shell', resource: command, effect: 'allow' })
   return rules
 }
-export function opencodeV2AgentFiles(config: HarnessConfig, choices: ScaffoldOptions['opencodeV2AgentModels'] = {}) {
+export function opencodeV2AgentFiles(config: HarnessConfig) {
   const hints = buildCapabilityHints('opencode-v2')
-  const factories = { lead: agentLead, explorer: agentExplorer, consultant: agentConsultant, builder: agentBuilder, reviewer: agentReviewer }
-  return (Object.entries(factories) as [AgentName, typeof agentLead][]).map(([role, factory]) => {
-    const source = factory({ projectName: config.project.name }, hints, role === 'lead' ? renderDelegationGuidance('opencode-v2', 'lead') : '')
+  const factories = { engineer: agentEngineer, explorer: agentExplorer, consultant: agentConsultant, reviewer: agentReviewer }
+  return (Object.entries(factories) as [AgentName, typeof agentEngineer][]).map(([role, factory]) => {
+    const source = factory({ projectName: config.project.name }, hints, role === 'engineer' ? renderDelegationGuidance('opencode-v2', 'engineer') : '')
     const match = source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/)
     if (!match) throw new Error(`Missing agent template header: ${role}`)
     const description = match[1].match(/^description:[^\n]*(?:\n[ \t]+[^\n]*)*/m)?.[0]
     if (!description) throw new Error(`Missing agent description: ${role}`)
-    const stored = config.agentPreferences?.['opencode-v2']?.[role]
-    const choice = openCodeV2ChoiceSchema.parse(choices[role] ?? (stored?.model && stored.model !== 'inherit' ? { model: stored.model } : {}))
-    return { relPath: `.opencode/agents/${role}.md`, content: `---\n${description}\nmode: ${role === 'lead' ? 'primary' : 'subagent'}\n${choice.model ? `model: ${JSON.stringify(choice.model)}\n` : ''}permissions: ${JSON.stringify(openCodeV2Permissions(role))}\n---\n${match[2]}` }
+    return { relPath: `.opencode/agents/${role}.md`, content: `---\n${description}\nmode: ${role === 'engineer' ? 'primary' : 'subagent'}\npermissions: ${JSON.stringify(openCodeV2Permissions(role))}\n---\n${match[2]}` }
   })
 }
 /** Check every generated shared destination before config/agent/plugin mutation. */
@@ -81,16 +78,18 @@ export function preflightOpenCodeV2(config: HarnessConfig, cwd: string, migrateV
 export class OpenCodeV2Materializer implements Materializer {
   async scaffold(config: HarnessConfig, opts: ScaffoldOptions): Promise<void> {
     // Validate every shared input before any project generation.
+    preflightLegacyRoles(opts.cwd, legacyAgentFiles('opencode-v2'))
     preflightOpenCodeV2(config, opts.cwd)
-    await this.build(config, opts.cwd, opts)
+    await this.build(config, opts.cwd)
     ensureNativeHealthScaffold(opts.cwd)
     appendGitignore(opts.cwd)
   }
   async build(config: HarnessConfig, cwd: string, opts: BuildMaterializerOptions = {}): Promise<BuildReport> {
+    preflightLegacyRoles(cwd, legacyAgentFiles('opencode-v2'), opts.force)
     const { prepared } = preflightOpenCodeV2(config, cwd)
     const backupRoot = join(cwd, config.storage.dir, 'backups')
     const derived = reconcileGeneratedFiles(cwd, [{ relPath: 'AGENTS.md', content: agentsMd(config, buildCapabilityHints('opencode-v2')) }], { force: opts.force, backupRoot })
-    const agents = writeAgentFiles(cwd, opencodeV2AgentFiles(config, opts.opencodeV2AgentModels), { force: opts.force, backupRoot })
+    const agents = writeAgentFiles(cwd, opencodeV2AgentFiles(config), { force: opts.force, backupRoot, retire: legacyAgentFiles('opencode-v2') })
     writeOpenCodeV2Config(prepared)
     const skills = writeSkills(cwd, '.opencode/skills', renderDelegationGuidance('opencode-v2', 'coordination-skill'), 'opencode-v2')
     return { agents, derived, skills }

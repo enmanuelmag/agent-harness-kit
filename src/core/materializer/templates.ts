@@ -15,9 +15,6 @@ import {
 
 import type { AgentName } from './agent-restrictions'
 import type {
-  ClaudeAgentModelChoice,
-  CodexAgentModelChoice,
-  CursorAgentModelChoice,
   HarnessConfig,
 } from '@/types'
 
@@ -31,7 +28,7 @@ const TEMPLATES_DIR = join(__dirname, 'agent-templates')
  * Variables are replaced using a simple {{key}} pattern.
  */
 function loadAgentTemplate(
-  name: 'lead' | 'explorer' | 'consultant' | 'builder' | 'reviewer',
+  name: AgentName,
   vars: Record<string, string> = {}
 ): string {
   const raw = readFileSync(join(TEMPLATES_DIR, `${name}.md`), 'utf8')
@@ -106,7 +103,7 @@ function agentsMdBody(
   const { name, description, docsPath } = config.project
   const port = config.tools.mcp.port
 
-  let body = `# ${fileName} — ${name}
+  return `# ${fileName} — ${name}
 
 **Read this file first.** It is the navigation map for every AI agent working in this repository.
 
@@ -116,33 +113,33 @@ function agentsMdBody(
 
 ## Health check and repair mode
 
-\`tasks.claim\` runs native health automatically and returns the health result and execution mode. A green result enters \`normal\`; a failed result enters \`blocked\`, where diagnostic actions remain available but builder/custom implementation is denied. If the change itself repairs the failure, call \`tasks.repair.begin(taskId, actor, reason, scope)\` with a bounded audit trail before implementation. \`tasks.update(taskId, 'done')\` runs final health automatically and closes only on a fresh pass. \`health.run(taskId)\` remains available for diagnostic reruns; \`ahk health\` is manual and stateless.
+\`tasks.claim\` runs native health automatically and returns the health result and execution mode. A green result enters \`normal\`; a failed result enters \`blocked\`, where diagnostic actions remain available but Engineer and custom implementation actions are blocked. If the change itself repairs the failure, call \`tasks.repair.begin(taskId, actor, reason, scope)\` with a bounded audit trail before implementation. \`tasks.update(taskId, 'done')\` runs final health automatically and closes only on a fresh pass. \`health.run(taskId)\` remains available for diagnostic reruns; \`ahk health\` is manual and stateless.
 
 ## Harness data (source of truth)
 
-| File | Purpose |
-|------|---------|
-| \`.harness/harness.db\` | SQLite: tasks, actions, and action sections |
+Use MCP for tasks, actions and evidence. Storage depends on the project configuration.
 
 ## MCP tools (preferred)
 
-The harness exposes tools via MCP server on port ${port}. Use these instead of reading files directly.
+Use the project MCP server over stdio (configured port hint ${port}) for harness records.
 
 Lifecycle responses may include an additive operational-notices block. Briefly relay relevant actionable notices to the developer; a suggested command is information, not authorization to run it.
 
 \`\`\`
 actions.start        taskId agent                           → start an action, returns a numeric actionId
-actions.write        actionId section text                  → record a section (result, blockers, ...)
+actions.write        actionId sectionType content                  → record a section (result, blockers, ...)
 actions.complete     actionId summary                       → close the action
 actions.list         taskId [agent] [status] [limit] [cursor] → compact newest-first action index with pagination
 actions.get_by_id    actionId                               → single action with section index (no content)
-actions.sections_list actionId [types] [limit] [cursor]      → compact section index with type filtering
-actions.sections_get sectionId [length] [offset]             → ranged section content reader
+actions.sections.list actionId [types] [limit] [cursor]      → compact section index with type filtering
+actions.sections.get sectionId [length] [offset]             → ranged section content reader
+actions.review.verdict actionId verdict evidence            → record an independent review verdict
+tasks.review.require  taskId reason                         → require independent review for a task
 actions.handoff.get    taskId [recipient]                     → newest completed canonical handoff
 actions.handoff.write  actionId recipient ...                 → recipient-directed bounded handoff
 tasks.add            title [slug] [description] [acceptance] → create a new task from natural language
 tasks.get            [status]                               → list tasks (pending | in_progress | done | blocked)
-tasks.claim          id                                     → claim and run health automatically
+tasks.claim          id agent                               → claim and run health automatically
 tasks.repair.begin   taskId actor reason scope              → audited repair after failed health
 health.run           taskId                                 → diagnostic server-owned health rerun
 tasks.update         id status                              → done runs final health automatically
@@ -154,52 +151,48 @@ docs.search          query                                  → search ${docsPat
 
 \`\`\`
 1. INIT
-   - Assess user intent: for changes, select a task and call tasks.claim(id); inspect its execution mode
-   - tasks.get('in_progress') → resume if something is in progress
-   - tasks.get('pending') → pick lowest id
+   - Answer read-only questions directly without creating tasks or actions.
+   - For authorized changes, resume matching work or select a relevant pending task.
+   - Claim pending work with tasks.claim(id, 'engineer') and inspect its execution mode.
 ${extraInitLines ? '\n' : ''}${extraInitLines}
-2. WORK  (lead → explorer → consultant → builder → reviewer)
-     - Each agent calls actions.start(taskId, agentName) → numeric actionId
-     - Closes with actions.complete(actionId, summary)
+2. WORK
+     - Engineer investigates, plans, implements and verifies the task.
+     - Delegate bounded work when useful. Each participant records its actual action.
+     - Require independent review for authentication, permissions, destructive migrations, incompatible public contracts, or an explicit user request.
+     - When required, call tasks.review.require(taskId, reason) and finish the implementation action.
+     - Reviewer records approved or blocked with evidence via actions.review.verdict and completes its action.
+     - If required review is unavailable, leave the task open.
+     - Open a new implementation action for subsequent changes and repeat review.
 
 3. CLOSE
+     - Verify acceptance criteria and mark only those supported by evidence.
      - tasks.update(taskId, 'done') → runs and records final health automatically
 \`\`\`
 
 ## Agent roles
 
+Act as Engineer in the main thread. Use the session directly for routine work. Delegate only when another context, a second opinion or independent work helps. Respect user model and cost preferences. If the host permits model selection for delegates, choose according to task difficulty and risk. Otherwise use native defaults. Never assume a specific model or reasoning level is available.
+
 | Agent | Responsibility |
 |-------|---------------|
-| lead | Decomposes the task into a plan, assigns sub-agents |
-| explorer | Reads and maps relevant code, never writes |
-| consultant | Technical advisor, runs after explorer, before builder. Never writes code. |
-| builder | Implements the plan, writes files |
-| reviewer | Verifies acceptance criteria, approves or blocks |
+| engineer | Owns planning, implementation, verification and task closure |
+| explorer | Researches scoped questions without writing |
+| consultant | Advises on complex technical decisions without writing |
+| reviewer | Independently reviews the request, changes and evidence |
 
 ## Code quality guidance
 
-For implementation tasks, the lead asks the builder and reviewer to check whether the \`engineering-code-review\` skill is available. When available, read and apply it in the role's scope, following the project's instructions and conventions. If unavailable, recommend the skill name and its source once per task without blocking work or installing it automatically: https://github.com/agentara/skills/tree/main/skills/engineering/engineering-code-review.
-
-The builder evaluates the changed code for clear names, understandable conditions and flow, unnecessary nesting, mixed responsibilities, speculative abstractions, duplicated rules, and hidden effects. Make only in-scope improvements that preserve behavior; no change is required when the code is already clear. The reviewer checks concrete findings against requirements and evidence, and does not block solely on personal style preferences.
+For implementation and review, apply the \`engineering-code-review\` skill when available. Keep changes scoped and report concrete evidence.
 
 ## What to read
 
 \`\`\`
-Always:         MCP tasks.get. If MCP is unavailable, stop and ask the user to restore the MCP connection.
+Tracked work:   MCP tasks.get. If MCP is unavailable, stop and ask the user to restore the MCP connection.
 If implementing: ${docsPath}/
 If orchestrating: ${orchestratingOverride ?? "Agent definition files in your provider's agents directory"}
 \`\`\`
 `
 
-  // Insert extra INIT bullets after the "pick lowest id" line
-  if (extraInitLines) {
-    body = body.replace(
-      "   - tasks.get('pending') → pick lowest id\n",
-      `   - tasks.get('pending') → pick lowest id\n${extraInitLines}\n`
-    )
-  }
-
-  return body
 }
 
 // ─── AGENTS.md template ───────────────────────────────────────────────────────
@@ -238,7 +231,6 @@ interface ConfigTemplateParams {
   port: number
   scope: 'local' | 'global'
   projectId: string
-  agentPreferences?: unknown
 }
 
 /**
@@ -260,17 +252,7 @@ function configObjectBody(params: ConfigTemplateParams): string {
 
   provider: '${params.provider}',
 
-  // Choices made by ahk init / ahk sync --force are remembered here. Keep
-  // model: 'inherit' explicitly uses the provider default for a role.
-  agentPreferences: ${JSON.stringify(params.agentPreferences ?? {}, null, 2)},
-
-  // There is no 'agents' key. Agent files are yours: edit the role prompt and
-  // the 'model:' frontmatter line directly in the generated file. 'ahk build'
-  // creates them when missing and never overwrites them — use
-  // 'ahk build --force' to regenerate them from the packaged templates.
-  // What each role may NOT do is enforced per-tool inside those files
-  // (disallowedTools / permission.edit / sandbox_mode); see
-  // src/core/materializer/agent-restrictions.ts.
+  // Agent files are user-owned. Review customizations before forced regeneration.
 
   // SQLite (default). Switch to postgres/mysql by changing database.type.
   // database: { type: 'postgres', connectionString: process.env.DATABASE_URL },
@@ -327,7 +309,6 @@ function configObject(params: ConfigTemplateParams): Record<string, unknown> {
       docsPath: params.docsPath,
     },
     provider: params.provider,
-    agentPreferences: (params.agentPreferences as Record<string, unknown> | undefined) ?? {},
     // There is no 'agents' key here either — it was removed from the config
     // entirely, so the JSON variant must not reintroduce it.
     database: { type: 'sqlite' },
@@ -457,7 +438,8 @@ export function injectDelegationGuidance(md: string, delegationGuidance: string)
   // Fallback: insert after H1 heading block.
   const headingMatch = md.match(/^(#\s+.*?\n\n)/m)
   if (headingMatch) {
-    return `${headingMatch[1]}## Provider Delegation Guidance\n\n${delegationGuidance}\n\n${md.slice(headingMatch[1].length)}`
+    const afterHeading = (headingMatch.index ?? 0) + headingMatch[0].length
+    return `${md.slice(0, afterHeading)}## Provider Delegation Guidance\n\n${delegationGuidance}\n\n${md.slice(afterHeading)}`
   }
 
   // Canonical skills are manifests with YAML frontmatter and no H1. Keep the
@@ -470,23 +452,12 @@ export function injectDelegationGuidance(md: string, delegationGuidance: string)
   return `${frontmatter}${separator}## Provider Delegation Guidance\n\n${delegationGuidance}\n\n${md.slice(frontmatter.length)}`
 }
 
-export function agentLead(
-  opts: { projectName: string },
-  capabilityHints = '',
-  delegationGuidance = ''
-): string {
-  let result = loadAgentTemplate('lead', opts)
-  result = injectCapabilityHints(result, capabilityHints)
-  result = injectDelegationGuidance(result, delegationGuidance)
-  return result
+export function agentEngineer(opts: { projectName: string }, capabilityHints = '', delegationGuidance = ''): string {
+  return injectDelegationGuidance(injectCapabilityHints(loadAgentTemplate('engineer', opts), capabilityHints), delegationGuidance)
 }
 
 export function agentExplorer(opts: { projectName: string }, capabilityHints = ''): string {
   return injectCapabilityHints(loadAgentTemplate('explorer', opts), capabilityHints)
-}
-
-export function agentBuilder(opts: { projectName: string }, capabilityHints = ''): string {
-  return injectCapabilityHints(loadAgentTemplate('builder', opts), capabilityHints)
 }
 
 export function agentConsultant(opts: { projectName: string }, capabilityHints = ''): string {
@@ -497,7 +468,7 @@ export function agentReviewer(opts: { projectName: string }, capabilityHints = '
   return injectCapabilityHints(loadAgentTemplate('reviewer', opts), capabilityHints)
 }
 
-// Note: agentLead/agentExplorer/agentConsultant/agentBuilder/agentReviewer above produce the
+// Agent templates above produce the
 // raw markdown template (frontmatter without `model:` and without any permission fields).
 // No `model:` line is ever injected, by any provider: the per-agent `model` config was removed
 // along with the whole `agents` key, and the generated agent file is user-owned, so the model is
@@ -532,29 +503,12 @@ function stripFrontmatter(md: string): { description: string; body: string } {
   return { description, body }
 }
 
-/**
- * No `model` / `model_reasoning_effort` line is emitted unless `opts` supplies
- * one. The generated file is user-owned, so by default the model is set by
- * editing those lines directly in `.codex/agents/<role>.toml`; omitting them
- * here lets Codex apply its own default, which is what the old 'inherit'
- * option meant. `opts` is the one caller-controlled exception — it is how
- * `ahk init`'s per-role Codex model+effort prompt (`promptCodexAgentModels`)
- * applies a user's actual answer, mirroring `translateFrontmatterForClaudeCode`'s
- * `opts.model` for Claude Code.
- *
- * Both fields are guarded against empty strings: Codex's per-agent-role file
- * format uses `#[serde(deny_unknown_fields)]`, so a malformed key takes the
- * WHOLE role file offline, and its reasoning-effort parser explicitly rejects
- * an empty string (every other unrecognized value is silently accepted as a
- * custom effort, but `""` is the one hard error) — so a line is only ever
- * emitted for a genuinely non-empty value.
- */
+/** Render a role without setting provider-native model options. */
 function toCodexToml(
   tomlName: string,
   agentName: AgentName,
   description: string,
-  body: string,
-  opts?: CodexAgentModelChoice
+  body: string
 ): string {
   // TOML multiline basic strings end at `"""` — escape any that appear in content
   const safe = (s: string) => s.replace(/"""/g, '""\\u0022')
@@ -568,14 +522,8 @@ function toCodexToml(
   const notice = codexRestrictionNotice(agentName)
   const instructions = notice ? `${body.trimEnd()}\n\n---\n\n${notice}` : body.trimEnd()
 
-  const modelLines: string[] = []
-  if (opts?.model) modelLines.push(`model = "${opts.model}"`)
-  if (opts?.effort) modelLines.push(`model_reasoning_effort = "${opts.effort}"`)
-  const modelBlock = modelLines.length > 0 ? `${modelLines.join('\n')}\n` : ''
-
   return `name = "${tomlName}"
 sandbox_mode = "${sandboxMode}"
-${modelBlock}
 description = """
 ${safe(description)}
 """
@@ -586,60 +534,30 @@ ${safe(instructions)}
 `
 }
 
-export function agentLeadToml(
-  vars: { projectName: string },
-  opts?: CodexAgentModelChoice,
-  delegationGuidance = ''
-): string {
-  const { description, body } = stripFrontmatter(loadAgentTemplate('lead', vars))
-  const bodyWithDelegation = delegationGuidance
-    ? `${body}\n\n## Provider Delegation Guidance\n\n${delegationGuidance}`
-    : body
-  return toCodexToml('lead', 'lead', description, bodyWithDelegation, opts)
-}
-
-export function agentLeadAsDefaultToml(
-  vars: { projectName: string },
-  opts?: CodexAgentModelChoice,
-  delegationGuidance = ''
-): string {
-  const { description, body } = stripFrontmatter(loadAgentTemplate('lead', vars))
-  const bodyWithDelegation = delegationGuidance
-    ? `${body}\n\n## Provider Delegation Guidance\n\n${delegationGuidance}`
-    : body
-  return toCodexToml('default', 'lead', description, bodyWithDelegation, opts)
+export function agentEngineerAsDefaultToml(vars: { projectName: string }, delegationGuidance = ''): string {
+  const { description, body } = stripFrontmatter(agentEngineer(vars, '', delegationGuidance))
+  return toCodexToml('default', 'engineer', description, body)
 }
 
 export function agentExplorerToml(
   vars: { projectName: string },
-  opts?: CodexAgentModelChoice
 ): string {
   const { description, body } = stripFrontmatter(loadAgentTemplate('explorer', vars))
-  return toCodexToml('explorer', 'explorer', description, body, opts)
-}
-
-export function agentBuilderToml(
-  vars: { projectName: string },
-  opts?: CodexAgentModelChoice
-): string {
-  const { description, body } = stripFrontmatter(loadAgentTemplate('builder', vars))
-  return toCodexToml('builder', 'builder', description, body, opts)
+  return toCodexToml('explorer', 'explorer', description, body)
 }
 
 export function agentReviewerToml(
   vars: { projectName: string },
-  opts?: CodexAgentModelChoice
 ): string {
   const { description, body } = stripFrontmatter(loadAgentTemplate('reviewer', vars))
-  return toCodexToml('reviewer', 'reviewer', description, body, opts)
+  return toCodexToml('reviewer', 'reviewer', description, body)
 }
 
 export function agentConsultantToml(
   vars: { projectName: string },
-  opts?: CodexAgentModelChoice
 ): string {
   const { description, body } = stripFrontmatter(loadAgentTemplate('consultant', vars))
-  return toCodexToml('consultant', 'consultant', description, body, opts)
+  return toCodexToml('consultant', 'consultant', description, body)
 }
 
 // ─── Claude Code frontmatter translation ─────────────────────────────────────
@@ -705,34 +623,13 @@ function appendFrontmatterMapping(
  * Restrictions are expressed as a denylist via `disallowedTools`, which Claude
  * Code applies before `tools`.
  *
- * No `model:` line is emitted by default. Those generated files are
- * user-owned, so their model is normally set by editing the frontmatter
- * directly; with no line emitted, Claude Code applies its own default — the
- * behaviour the old 'inherit' option described.
- *
- * `opts.model` is the one caller-controlled exception: when the value is
- * provided and is not 'inherit', a `model: <value>` line is injected for
- * whichever `agentName` is passed in. This is how `ahk init`'s per-role model
- * prompt (Claude Code only) applies a user's choice to a role's generated
- * `.claude/agents/<role>.md` at scaffold time — it writes straight into this
- * function's output, never into config. Omitting `opts` (or passing 'inherit')
- * keeps the contract byte-identical to the no-model-line default.
  */
 export function translateFrontmatterForClaudeCode(
   md: string,
   agentName: AgentName,
-  opts?: ClaudeAgentModelChoice
 ): string {
   let result = stripFrontmatterBlockSequence(md, 'tools')
   result = stripFrontmatterBlockSequence(result, 'disallowedTools')
-  // A caller collecting fresh choices is regenerating; replace stale native
-  // scalars. With no choices this translator still preserves handwritten files.
-  if (opts !== undefined)
-    result = result.replace(/^model:\s*.*\n/m, '').replace(/^effort:\s*.*\n/m, '')
-  if (opts?.model && opts.model !== 'inherit') {
-    result = appendFrontmatterScalar(result, 'model', opts.model)
-  }
-  if (opts?.effort) result = appendFrontmatterScalar(result, 'effort', opts.effort)
   return appendFrontmatterBlockSequence(result, 'disallowedTools', claudeDisallowedTools(agentName))
 }
 
@@ -760,12 +657,11 @@ export function translateFrontmatterForOpenCode(md: string, agentName: AgentName
 }
 
 /** Cursor custom subagents use Markdown/YAML frontmatter. `readonly: true`
- * restricts writes without a brittle allowlist, while omission keeps Builder
+ * restricts writes without a brittle allowlist, while omission keeps Engineer
  * fully capable and lets every role inherit available MCP tools. */
 export function translateFrontmatterForCursor(
   md: string,
   agentName: AgentName,
-  opts?: CursorAgentModelChoice
 ): string {
   let result = stripFrontmatterBlockSequence(md, 'tools')
   result = stripFrontmatterBlockSequence(result, 'disallowedTools')
@@ -779,9 +675,6 @@ export function translateFrontmatterForCursor(
     /^description: >\n/m,
     "description: >\n  Use proactively when this role's responsibility applies.\n"
   )
-  if (opts?.model && opts.model !== 'inherit') {
-    result = appendFrontmatterScalar(result, 'model', opts.model)
-  }
   if (cursorReadonly(agentName)) {
     result = appendFrontmatterScalar(result, 'readonly', 'true')
   }
@@ -803,7 +696,7 @@ export function translateFrontmatterForCursor(
  * names for 'no-write' roles, or `[]` for the unrestricted 'none' role (which
  * `appendFrontmatterBlockSequence` turns into an omitted `tools:` key,
  * inheriting every tool — matching Claude/OpenCode's "inherit all" behaviour
- * for `builder`).
+ * for `engineer`).
  */
 export function translateFrontmatterForGrok(md: string, agentName: AgentName): string {
   let result = stripFrontmatterBlockSequence(md, 'tools')

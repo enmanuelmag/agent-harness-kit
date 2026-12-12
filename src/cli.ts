@@ -9,7 +9,6 @@ import { runInit } from '@/commands/init'
 import { runMigrate } from '@/commands/migrate'
 import { runMigrateSpecs } from '@/commands/migrate-specs'
 import { runMigrateStorage } from '@/commands/migrate-storage'
-import { runModelDefaults, runModels } from '@/commands/models'
 import { runReset } from '@/commands/reset'
 import { runServe } from '@/commands/serve'
 import { runStatus } from '@/commands/status'
@@ -104,8 +103,6 @@ program
   .command('sync')
   .description('Safely synchronize generated files; existing agent files remain yours')
   .option('--force', 'Regenerate existing agent files (backs them up first)')
-  .option('--keep-models', 'With --force, reuse saved per-role model choices without prompting')
-  .option('--capture-models', 'Import model metadata from existing current-provider agent files')
   .action(async (opts) => {
     await runSync(cwd, opts)
   })
@@ -280,17 +277,6 @@ notifications.command('status').option('--json', 'Print status JSON').action(asy
 notifications.command('install').requiredOption('--provider <provider>', 'Provider', notificationProvider).action(async (opts: { provider: ReturnType<typeof notificationProvider> }) => { await notificationInstall(cwd, opts.provider) })
 notifications.command('uninstall').requiredOption('--provider <provider>', 'Provider', notificationProvider).action(async (opts: { provider: ReturnType<typeof notificationProvider> }) => { await notificationInstall(cwd, opts.provider, true) })
 program.command('notify').description('Emit an explicit workflow notification').command('attention').requiredOption('--request-id <id>', 'Stable identity for this request').action(async (opts: { requestId: string }) => { await notificationAttention(cwd, opts.requestId) })
-
-// ─── models ───────────────────────────────────────────────────────────────────
-const modelsCommand = program
-  .command('models')
-  .description('Re-prompt per-role native model settings for Claude Code, Codex CLI, Cursor, or OpenCode V2')
-  .action(async () => {
-    await runModels(cwd)
-  })
-modelsCommand.command('apply-defaults').description('Apply current provider default models without prompts').action(async () => {
-  await runModelDefaults(cwd)
-})
 
 // When the package is not available locally (and cwd is not the package's
 // own repo), the generated MCP config launches the bare `ahk serve`

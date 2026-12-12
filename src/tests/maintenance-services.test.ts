@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { applyConfigDefaults } from '../commands/init-helpers'
-import { loadConfig } from '../core/config'
 import { openDB } from '../core/db'
 import { SQLiteDriver } from '../core/drivers/sqlite'
 import { MaintenanceService } from '../core/maintenance/operations'
@@ -32,90 +31,14 @@ function bytes(root: string, prefix = ''): Record<string, string> {
   }))
 }
 
-test('model defaults apply live Codex policy with backups and preserve other providers', async () => {
+test('retired model operations fail without writing', async () => {
   const f = fixture('codex-cli')
-  const catalog = [
-    { id: 'gpt-6.1-sol', label: 'Sol', supportedReasoningEfforts: ['medium', 'high'] },
-    { id: 'gpt-6.1-terra', label: 'Terra', supportedReasoningEfforts: ['medium'] },
-    { id: 'gpt-6-luna', label: 'Luna', supportedReasoningEfforts: ['low'] },
-  ]
-  const service = new MaintenanceService(f.cwd, { homeDir: f.homeDir, discoverCodexModels: async () => ({ ok: true, data: catalog }) })
-  try {
-    writeFileSync(join(f.cwd, 'agent-harness-kit.config.local.json'), JSON.stringify({ agentPreferences: { cursor: { lead: { model: 'keep' } } } }))
-    mkdirSync(join(f.cwd, '.codex', 'agents'), { recursive: true })
-    writeFileSync(join(f.cwd, '.codex', 'agents', 'builder.toml'), 'custom builder')
-    writeFileSync(join(f.cwd, '.codex', 'config.toml'), 'model = "gpt-old"\n')
-    const result = await service.execute('models.apply_defaults')
-    assert.equal(result.ok, true, result.message)
-    const choices = result.data!.choices as Record<string, { model: string; reasoningEffort?: string }>
-    assert.equal(choices.builder.model, 'gpt-6.1-terra')
-    assert.equal(choices.consultant.reasoningEffort, 'high')
-    assert.equal(readFileSync(join(String(result.data!.backupDir), '.codex', 'agents', 'builder.toml'), 'utf8'), 'custom builder')
-    assert.match(readFileSync(join(f.cwd, '.codex', 'agents', 'builder.toml'), 'utf8'), /gpt-6\.1-terra/)
-    assert.match(readFileSync(join(f.cwd, '.codex', 'config.toml'), 'utf8'), /^model = "gpt-6\.1-sol"$/m)
-    const saved = await loadConfig(f.cwd)
-    assert.deepEqual(saved.agentPreferences?.['codex-cli'], choices)
-    assert.equal(saved.agentPreferences?.cursor?.lead?.model, 'keep')
-    assert.equal((await service.execute('models.apply_defaults')).ok, true)
-  } finally { await service.dispose(); await f.cleanup() }
-  const missing = fixture('codex-cli')
-  const missingService = new MaintenanceService(missing.cwd, { homeDir: missing.homeDir, discoverCodexModels: async () => ({ ok: true, data: [{ id: 'gpt-6.1-terra', label: 'Terra', supportedReasoningEfforts: ['medium'] }] }) })
-  try {
-    mkdirSync(join(missing.cwd, '.codex'), { recursive: true })
-    writeFileSync(join(missing.cwd, '.codex', 'config.toml'), 'model = "user-choice"\nmodel_reasoning_effort = "xhigh"\n')
-    const result = await missingService.execute('models.apply_defaults')
-    assert.equal(result.ok, true, result.message)
-    const choices = result.data!.choices as Record<string, { model: string }>
-    assert.equal(choices.lead.model, 'inherit')
-    assert.equal(choices.builder.model, 'gpt-6.1-terra')
-    assert.match(readFileSync(join(missing.cwd, '.codex', 'config.toml'), 'utf8'), /^model_reasoning_effort = "xhigh"$/m)
-  } finally { await missingService.dispose(); await missing.cleanup() }
-})
-
-test('Codex defaults clear unsupported stale project effort when the selected model has no default', async () => {
-  const f = fixture('codex-cli')
-  const service = new MaintenanceService(f.cwd, { homeDir: f.homeDir, discoverCodexModels: async () => ({ ok: true, data: [{ id: 'gpt-6.1-sol', label: 'Sol', supportedReasoningEfforts: ['low'] }] }) })
-  try {
-    mkdirSync(join(f.cwd, '.codex'), { recursive: true })
-    const path = join(f.cwd, '.codex', 'config.toml')
-    writeFileSync(path, 'model = "old"\nmodel_reasoning_effort = "xhigh" # retain comment\n[profiles.custom]\nmodel_reasoning_effort = "high"\n')
-    const result = await service.execute('models.apply_defaults')
-    assert.equal(result.ok, true, result.message)
-    const config = readFileSync(path, 'utf8')
-    assert.match(config, /^model = "gpt-6\.1-sol"$/m)
-    assert.match(config, /# retain comment/)
-    assert.doesNotMatch(config.split('[profiles.custom]')[0], /^model_reasoning_effort\s*=/m)
-    assert.match(config, /\[profiles.custom\]\nmodel_reasoning_effort = "high"/)
-    assert.deepEqual((await loadConfig(f.cwd)).agentPreferences?.['codex-cli']?.lead, { model: 'gpt-6.1-sol' })
-  } finally { await service.dispose(); await f.cleanup() }
-})
-
-test('inherited provider policies replace stale effort and failures do not change files', async () => {
-  for (const provider of ['claude-code', 'cursor', 'opencode-v2'] as const) {
-    const f = fixture(provider)
-    try {
-      const previous = provider === 'opencode-v2' ? { model: 'team/model#high' } : { model: 'old', reasoningEffort: 'high' }
-      writeFileSync(join(f.cwd, 'agent-harness-kit.config.local.json'), JSON.stringify({ agentPreferences: { [provider]: { lead: previous } } }))
-      const result = await f.service.execute('models.apply_defaults')
-      assert.equal(result.ok, true, `${provider}: ${result.message}`)
-      assert.deepEqual((await loadConfig(f.cwd)).agentPreferences?.[provider]?.lead, { model: 'inherit' })
-    } finally { await f.cleanup() }
-  }
-  const f = fixture('codex-cli')
-  const service = new MaintenanceService(f.cwd, { homeDir: f.homeDir, discoverCodexModels: async () => ({ ok: false, error: 'offline' }) })
   try {
     const before = bytes(f.cwd)
-    assert.equal((await service.execute('models.apply_defaults', { provider: 'cursor' })).code, 'provider_mismatch')
-    assert.equal((await service.execute('models.apply_defaults')).code, 'catalog_unavailable')
+    assert.equal((await f.service.execute('models')).code, 'unsupported_operation')
+    assert.equal((await f.service.execute('models.apply_defaults')).code, 'unsupported_operation')
     assert.deepEqual(bytes(f.cwd), before)
-    await withMaintenanceLock(f.cwd, async () => assert.equal((await service.execute('models.apply_defaults')).code, 'maintenance_busy'))
-  } finally { await service.dispose(); await f.cleanup() }
-  const unsupported = fixture('opencode')
-  try {
-    const before = bytes(unsupported.cwd)
-    assert.equal((await unsupported.service.execute('models.apply_defaults')).code, 'unsupported_provider')
-    assert.deepEqual(bytes(unsupported.cwd), before)
-  } finally { await unsupported.cleanup() }
+  } finally { await f.cleanup() }
 })
 
 test('ambiguous populated storage candidates request the actual supported source field without writes', async () => {
@@ -137,6 +60,23 @@ test('ambiguous populated storage candidates request the actual supported source
     const recovered = inputContracts['ahk.migrate.storage.plan'].parse({ source: candidates[0].path })
     assertNormalized(recovered)
     assert.equal(recovered.source, candidates[0].path)
+  } finally { await f.cleanup() }
+})
+
+test('provider migration refuses to overwrite destination edits made after preview', async () => {
+  const f = fixture()
+  try {
+    const dir = join(f.cwd, '.codex', 'agents')
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, 'default.toml')
+    writeFileSync(file, 'original')
+    const plan = await f.service.execute('migrate.provider.plan', { to: 'codex-cli', force: true })
+    assert.equal(plan.ok, true, plan.message)
+    writeFileSync(file, 'user edits')
+    const before = bytes(f.cwd)
+    const result = await f.service.execute('migrate.provider.apply', { planId: plan.data!.planId })
+    assert.equal(result.code, 'stale_plan')
+    assert.deepEqual(bytes(f.cwd), before)
   } finally { await f.cleanup() }
 })
 
@@ -178,14 +118,12 @@ test('stale plans and concurrent cross-process apply locks make no generated cha
   } finally { await f.cleanup() }
 })
 
-test('force missing models needs_input and backup failure preserves every target', async () => {
+test('failed backup preserves every target', async () => {
   const f = fixture('claude-code')
   try {
-    assert.equal((await f.service.execute('build', { force: true, keepModels: true })).code, 'needs_input')
     writeFileSync(join(f.cwd, 'AGENTS.md'), 'custom')
     mkdirSync(join(f.cwd, '.harness'), { recursive: true }); writeFileSync(join(f.cwd, '.harness', 'backups'), 'cannot create directory')
-    const choices = Object.fromEntries(['lead', 'explorer', 'consultant', 'builder', 'reviewer'].map(role => [role, { model: 'inherit' }]))
-    const result = await f.service.execute('build', { force: true, choices })
+    const result = await f.service.execute('build', { force: true })
     assert.equal(result.ok, false)
     assert.equal(readFileSync(join(f.cwd, 'AGENTS.md'), 'utf8'), 'custom')
     assert.equal(existsSync(join(f.cwd, 'agent-harness-kit.config.local.json')), false)
@@ -216,32 +154,29 @@ test('reset requires explicit confirmation, complete backups, and selected role 
   const f = fixture()
   try {
     mkdirSync(join(f.cwd, '.opencode', 'agents'), { recursive: true })
-    writeFileSync(join(f.cwd, '.opencode', 'agents', 'builder.md'), 'mine')
+    writeFileSync(join(f.cwd, '.opencode', 'agents', 'engineer.md'), 'mine')
     writeFileSync(join(f.cwd, '.opencode', 'agents', 'custom.md'), 'custom')
-    const plan = await f.service.execute('reset.plan', { targets: ['builder'] })
+    const plan = await f.service.execute('reset.plan', { targets: ['engineer'] })
     assert.equal((await f.service.execute('reset.apply', { planId: plan.data!.planId })).code, 'needs_input')
-    assert.equal(readFileSync(join(f.cwd, '.opencode', 'agents', 'builder.md'), 'utf8'), 'mine')
-    const next = await f.service.execute('reset.plan', { targets: ['builder'] })
+    assert.equal(readFileSync(join(f.cwd, '.opencode', 'agents', 'engineer.md'), 'utf8'), 'mine')
+    const next = await f.service.execute('reset.plan', { targets: ['engineer'] })
     const done = await f.service.execute('reset.apply', { planId: next.data!.planId, confirm: true })
     assert.equal(done.ok, true, done.message)
-    assert.equal(existsSync(join(f.cwd, '.opencode', 'agents', 'builder.md')), false)
+    assert.equal(existsSync(join(f.cwd, '.opencode', 'agents', 'engineer.md')), false)
     assert.equal(readFileSync(join(f.cwd, '.opencode', 'agents', 'custom.md'), 'utf8'), 'custom')
-    assert.equal(readFileSync(join(String(done.data!.backupDir), '.opencode', 'agents', 'builder.md'), 'utf8'), 'mine')
+    assert.equal(readFileSync(join(String(done.data!.backupDir), '.opencode', 'agents', 'engineer.md'), 'utf8'), 'mine')
   } finally { await f.cleanup() }
 })
 
-test('init requires explicit native roles and then initializes once, without prompts', async () => {
+test('init requires no native model choices and initializes once', async () => {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'ahk-maintenance-init-')))
   const service = new MaintenanceService(cwd, { homeDir: join(cwd, 'home') })
   try {
     const args = { name: 'Project', description: 'Fixture', provider: 'claude-code', storageScope: 'local', notifications: false }
-    assert.equal((await service.execute('init', args)).code, 'needs_input')
-    assert.equal(existsSync(join(cwd, 'agent-harness-kit.config.json')), false)
-    const choices = Object.fromEntries(['lead', 'explorer', 'consultant', 'builder', 'reviewer'].map(role => [role, { model: 'inherit' }]))
-    const result = await service.execute('init', { ...args, choices })
+    const result = await service.execute('init', args)
     assert.equal(result.ok, true, result.message)
-    assert.equal(existsSync(join(cwd, '.claude', 'agents', 'builder.md')), true)
-    assert.equal((await service.execute('init', { ...args, choices })).code, 'already_initialized')
+    assert.equal(existsSync(join(cwd, '.claude', 'agents', 'engineer.md')), true)
+    assert.equal((await service.execute('init', args)).code, 'already_initialized')
   } finally { await service.dispose(); rmSync(cwd, { recursive: true, force: true }) }
 })
 
@@ -413,4 +348,38 @@ test('SQLite exclusive write failure cleans the created lock; proven-dead owner 
     await assert.rejects(() => withSQLiteMaintenance([path], async () => {}), /database_busy/)
     assert.equal(readFileSync(lock, 'utf8'), '{partial')
   } finally { await f.cleanup() }
+})
+
+test('sync preview reports legacy role files before replacement for every provider', async () => {
+  for (const provider of ['claude-code', 'codex-cli', 'cursor', 'opencode', 'opencode-v2', 'grok-cli'] as const) {
+    const f = fixture(provider)
+    try {
+      const root = ({ 'claude-code': '.claude', 'codex-cli': '.codex', cursor: '.cursor', opencode: '.opencode', 'opencode-v2': '.opencode', 'grok-cli': '.grok' })[provider]
+      const extension = provider === 'codex-cli' ? 'toml' : 'md'
+      const legacy = join(root, 'agents', `builder.${extension}`)
+      mkdirSync(join(f.cwd, root, 'agents'), { recursive: true })
+      writeFileSync(join(f.cwd, legacy), 'custom legacy content')
+      const before = bytes(f.cwd)
+      const preview = await f.service.execute('sync.plan', { force: true })
+      assert.equal(preview.ok, true, provider)
+      assert.deepEqual(preview.data?.legacyRoleFiles, [legacy])
+      assert.deepEqual(preview.data?.retired, [legacy])
+      assert.deepEqual(bytes(f.cwd), before)
+    } finally { await f.cleanup() }
+  }
+})
+
+test('initialization detects legacy agent conflicts before creating project state', async () => {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'ahk-legacy-init-')))
+  const service = new MaintenanceService(cwd, { homeDir: join(cwd, 'home') })
+  try {
+    mkdirSync(join(cwd, '.claude', 'agents'), { recursive: true })
+    const legacy = join(cwd, '.claude', 'agents', 'builder.md')
+    writeFileSync(legacy, 'custom builder')
+    const before = bytes(cwd)
+    const result = await service.execute('init', { name: 'Project', description: 'Fixture', provider: 'claude-code', storageScope: 'local' })
+    assert.equal(result.ok, false)
+    assert.match(result.message!, /Legacy AHK agent files/)
+    assert.deepEqual(bytes(cwd), before)
+  } finally { await service.dispose(); rmSync(cwd, { recursive: true, force: true }) }
 })

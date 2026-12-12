@@ -136,7 +136,7 @@ describe('compact action MCP reads', () => {
       'actions.handoff.write',
       {
         actionId: leadId,
-        recipient: 'builder',
+        recipient: 'engineer',
         goal: 'Implement compact reads',
         completed: ['Mapped data layer'],
         decisions: ['Preserve actions.get'],
@@ -166,7 +166,7 @@ describe('compact action MCP reads', () => {
           TMP,
           config
         ),
-      /actions\.handoff\.write/
+      /Reserved sections/
     )
     await assert.rejects(
       () =>
@@ -174,7 +174,7 @@ describe('compact action MCP reads', () => {
           'actions.handoff.write',
           {
             actionId: leadId,
-            recipient: 'builder',
+            recipient: 'engineer',
             goal: 'x'.repeat(12_001),
             completed: [],
             decisions: [],

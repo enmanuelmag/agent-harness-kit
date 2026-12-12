@@ -10,6 +10,7 @@ import { inspectOpenCodeConfig } from '@/core/materializer/opencode-v2-config'
 import { CANONICAL_SKILLS } from '@/core/materializer/skill-migrations'
 import { injectDelegationGuidance } from '@/core/materializer/templates'
 import { pkg } from '@/core/package-data'
+import { ACTIVE_ROLES as AGENT_NAMES } from '@/core/roles'
 import { __resetUpdateCacheForTests, isNewer, lookupUpdate } from '@/core/update-check'
 
 import type { OpenCodeV2Diagnostic } from '@/schema/opencode-v2'
@@ -49,7 +50,6 @@ export interface DoctorStatus {
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const AGENT_NAMES = ['lead', 'explorer', 'consultant', 'builder', 'reviewer'] as const
 export type AgentName = (typeof AGENT_NAMES)[number]
 const SKILL_NAMES = CANONICAL_SKILLS
 
@@ -230,7 +230,7 @@ export function inspectOpenCodeV2(cwd: string): OpenCodeV2Diagnostic {
       const path = join(cwd, '.opencode/agents', `${name}.md`)
       if (!existsSync(path)) continue
       const header = readFileSync(path, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? ''
-      if (!/^permissions:/m.test(header) || !new RegExp(`^mode: ${name === 'lead' ? 'primary' : 'subagent'}$`, 'm').test(header)) result.issues.push(`${name}: expected native V2 permissions and mode.`)
+      if (!/^permissions:/m.test(header) || !new RegExp(`^mode: ${name === 'engineer' ? 'primary' : 'subagent'}$`, 'm').test(header)) result.issues.push(`${name}: expected native V2 permissions and mode.`)
     }
   } catch (error) { result.issues.push(error instanceof Error ? error.message : String(error)) }
   const binary = spawnSync('opencode', ['--version'], { encoding: 'utf8', timeout: 1000, windowsHide: true })

@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS actions (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   task_id      INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
   agent        TEXT    NOT NULL
-               CHECK(agent IN ('lead','explorer','consultant','builder','reviewer') OR agent LIKE 'custom:%'),
+               CHECK(agent IN ('lead','engineer','explorer','consultant','builder','reviewer') OR agent LIKE 'custom:%'),
   status       TEXT    NOT NULL DEFAULT 'in_progress'
                CHECK(status IN ('in_progress','completed','blocked')),
   created_at   TEXT    NOT NULL,
@@ -167,6 +167,50 @@ export class SQLiteDriver implements DBDriver {
     // preserving all existing rows. Idempotent — no-op once already migrated.
     await migrateActionsToIntegerIds(this, 'sqlite', SCHEMA)
     await removeTraceabilityTables(this, 'sqlite')
+    this.migrateEngineerRole()
+  }
+
+  /** SQLite requires a table rebuild to widen the legacy role constraint.
+   * Keep the original columns, foreign keys, indexes, triggers and ID high-water mark. */
+  private migrateEngineerRole(): void {
+    const schema = this.db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'actions'")
+    const legacyCheck = /CHECK\s*\(\s*agent\s+IN\s*\(\s*'lead'\s*,\s*'explorer'/i
+    if (!legacyCheck.test(String(schema.get()?.sql))) return
+
+    this.db.exec('PRAGMA foreign_keys = OFF')
+    try {
+      this.db.exec('BEGIN IMMEDIATE')
+      try {
+        const original = String(schema.get()?.sql)
+        // Another connection may have finished the upgrade before we acquired the lock.
+        if (legacyCheck.test(original)) {
+          const objects = this.db.prepare(
+            "SELECT sql FROM sqlite_master WHERE tbl_name = 'actions' AND type IN ('index', 'trigger') AND sql IS NOT NULL"
+          ).all()
+          const replacement = original
+            .replace(/^CREATE TABLE (?:IF NOT EXISTS )?["`\[]?actions["`\]]?\s*\(/i, 'CREATE TABLE actions_v4 (')
+            .replace(legacyCheck, "CHECK(agent IN ('lead','engineer','explorer'")
+          this.db.exec(replacement)
+          this.db.exec(`
+            INSERT INTO actions_v4 SELECT * FROM actions;
+            UPDATE sqlite_sequence SET seq = MAX(seq, COALESCE(
+              (SELECT seq FROM sqlite_sequence WHERE name = 'actions'), 0
+            )) WHERE name = 'actions_v4';
+            DROP TABLE actions;
+            ALTER TABLE actions_v4 RENAME TO actions;
+          `)
+          for (const object of objects) this.db.exec(String(object.sql))
+          if (this.db.prepare('PRAGMA foreign_key_check').get())
+            throw new Error('Foreign key validation failed during agent migration')
+        }
+        this.db.exec('COMMIT')
+      } catch (error) {
+        this.db.exec('ROLLBACK')
+        throw error
+      }
+    } finally {
+      this.db.exec('PRAGMA foreign_keys = ON')
+    }
   }
 
   async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {

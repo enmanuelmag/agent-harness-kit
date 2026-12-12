@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { ACTIVE_ROLES as AGENTS } from '@/core/roles'
+
 import type { HarnessConfig } from '@/types'
 
-export type AgentName = 'lead' | 'explorer' | 'consultant' | 'builder' | 'reviewer'
+export type AgentName = (typeof AGENTS)[number]
 
 export interface AgentSyncResult {
   ok: boolean
@@ -16,7 +18,6 @@ export interface SyncCheckResult {
   agents?: Record<AgentName, AgentSyncResult>
 }
 
-const AGENTS: AgentName[] = ['lead', 'explorer', 'consultant', 'builder', 'reviewer']
 
 /**
  * Verifies that each role's agent definition file exists.

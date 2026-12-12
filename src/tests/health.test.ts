@@ -110,7 +110,7 @@ export default {
   writeFileSync(join(TMP, '.harness/harness.db'), '', 'utf8')
 
   mkdirSync(join(TMP, '.codex/agents'), { recursive: true })
-  for (const agent of ['default', 'explorer', 'builder', 'reviewer']) {
+  for (const agent of ['default', 'explorer', 'consultant', 'reviewer']) {
     writeFileSync(join(TMP, `.codex/agents/${agent}.toml`), `name = "${agent}"\n`, 'utf8')
   }
   // Leave .codex/config.toml absent so runHealth exits after scaffold validation.

@@ -4,9 +4,11 @@ import { join, resolve } from 'node:path'
 import { renderDelegationGuidance } from './delegation-guidance'
 import { detectPackageManager } from './detect-package-manager'
 import { mergeOpencodeJson } from './mcp-merge'
+import { legacyAgentFiles } from './native-agent-path'
 import { buildCapabilityHints } from './provider-research-capabilities'
 import {
   appendGitignore,
+  preflightLegacyRoles,
   reconcileGeneratedFiles,
   stampGenerated,
   writeAgentFiles,
@@ -14,10 +16,9 @@ import {
 } from './scaffold-utils'
 import { ensureNativeHealthScaffold } from './scaffold-utils'
 import {
-  agentBuilder,
   agentConsultant,
+  agentEngineer,
   agentExplorer,
-  agentLead,
   agentReviewer,
   agentsMd,
   translateFrontmatterForOpenCode,
@@ -31,47 +32,17 @@ import type { HarnessConfig, Provider, ScaffoldOptions } from '@/types'
 export function opencodeAgentFiles(config: HarnessConfig, capabilityHints = ''): AgentFileEntry[] {
   const projectName = config.project.name
   return [
-    {
-      relPath: '.opencode/agents/lead.md',
-      content: translateFrontmatterForOpenCode(
-        agentLead({ projectName }, capabilityHints, renderDelegationGuidance('opencode', 'lead')),
-        'lead'
-      ),
-    },
-    {
-      relPath: '.opencode/agents/explorer.md',
-      content: translateFrontmatterForOpenCode(
-        agentExplorer({ projectName }, capabilityHints),
-        'explorer'
-      ),
-    },
-    {
-      relPath: '.opencode/agents/consultant.md',
-      content: translateFrontmatterForOpenCode(
-        agentConsultant({ projectName }, capabilityHints),
-        'consultant'
-      ),
-    },
-    {
-      relPath: '.opencode/agents/builder.md',
-      content: translateFrontmatterForOpenCode(
-        agentBuilder({ projectName }, capabilityHints),
-        'builder'
-      ),
-    },
-    {
-      relPath: '.opencode/agents/reviewer.md',
-      content: translateFrontmatterForOpenCode(
-        agentReviewer({ projectName }, capabilityHints),
-        'reviewer'
-      ),
-    },
+    { relPath: '.opencode/agents/engineer.md', content: translateFrontmatterForOpenCode(agentEngineer({ projectName }, capabilityHints, renderDelegationGuidance('opencode', 'engineer')), 'engineer') },
+    { relPath: '.opencode/agents/explorer.md', content: translateFrontmatterForOpenCode(agentExplorer({ projectName }, capabilityHints), 'explorer') },
+    { relPath: '.opencode/agents/consultant.md', content: translateFrontmatterForOpenCode(agentConsultant({ projectName }, capabilityHints), 'consultant') },
+    { relPath: '.opencode/agents/reviewer.md', content: translateFrontmatterForOpenCode(agentReviewer({ projectName }, capabilityHints), 'reviewer') },
   ]
 }
 
 export class OpenCodeMaterializer implements Materializer {
   async scaffold(config: HarnessConfig, opts: ScaffoldOptions): Promise<void> {
     const { cwd } = opts
+    preflightLegacyRoles(cwd, legacyAgentFiles('opencode'))
     const capabilityHints = buildCapabilityHints('opencode')
 
     const write = (relPath: string, content: string, mode?: number) => {
@@ -108,6 +79,7 @@ export class OpenCodeMaterializer implements Materializer {
     cwd: string,
     opts: BuildMaterializerOptions = {}
   ): Promise<BuildReport> {
+    preflightLegacyRoles(cwd, legacyAgentFiles('opencode'), opts.force)
     const capabilityHints = buildCapabilityHints('opencode')
 
     // AGENTS.md is DERIVED FROM CONFIG. Reconcile against the provenance marker:
@@ -121,6 +93,7 @@ export class OpenCodeMaterializer implements Materializer {
 
     const agents = writeAgentFiles(cwd, opencodeAgentFiles(config, capabilityHints), {
       force: opts.force,
+        retire: legacyAgentFiles('opencode'),
       backupRoot: join(cwd, config.storage.dir, 'backups'),
     })
 

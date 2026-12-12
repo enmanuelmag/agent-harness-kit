@@ -323,7 +323,7 @@ test('real SDK tools/list and tools/call preserve recovery, mutations, errors, n
     assert.deepEqual(missingArchive.structuredContent, { value: null })
     const claimed = await client.callTool({
       name: 'tasks.claim',
-      arguments: { id: String(task.id), agent: 'lead' },
+      arguments: { id: String(task.id), agent: 'engineer' },
     })
     assert.equal(claimed.isError, false)
     const missingAction = await executeToolResult(
@@ -344,7 +344,7 @@ test('real SDK tools/list and tools/call preserve recovery, mutations, errors, n
     }
     const alreadyClaimed = await executeToolResult(
       'tasks.claim',
-      { id: task.id, agent: 'lead' },
+      { id: task.id, agent: 'engineer' },
       db,
       TMP,
       TMP,
@@ -357,7 +357,7 @@ test('real SDK tools/list and tools/call preserve recovery, mutations, errors, n
     }
     const action = await client.callTool({
       name: 'actions.start',
-      arguments: { taskId: String(task.id), agent: 'lead' },
+      arguments: { taskId: String(task.id), agent: 'engineer' },
     })
     assert.equal(action.isError, false)
     const actionId = JSON.parse(text(action)).actionId
@@ -365,7 +365,7 @@ test('real SDK tools/list and tools/call preserve recovery, mutations, errors, n
       name: 'actions.handoff.write',
       arguments: {
         actionId: String(actionId),
-        recipient: 'builder',
+        recipient: 'engineer',
         goal: 'g',
         nextStep: 'n',
         completed: null,
@@ -378,7 +378,7 @@ test('real SDK tools/list and tools/call preserve recovery, mutations, errors, n
     assert.equal(handoff.isError, false)
     const missingArray = await client.callTool({
       name: 'actions.handoff.write',
-      arguments: { actionId, recipient: 'builder', goal: 'g', nextStep: 'n' },
+      arguments: { actionId, recipient: 'engineer', goal: 'g', nextStep: 'n' },
     })
     assert.equal(text(missingArray), 'Error: completed is required')
     const malformed = await client.callTool({
@@ -407,13 +407,13 @@ test('real SDK tools/list and tools/call preserve recovery, mutations, errors, n
     assert.deepEqual(wire.structuredContent, direct.structuredContent)
     const recovered = await client.callTool({
       name: 'actions.list',
-      arguments: { taskId: task.id, agent: ['lead'], status: ['in_progress'] },
+      arguments: { taskId: task.id, agent: ['engineer'], status: ['in_progress'] },
     })
     assert.equal(recovered.isError, false)
     assert.equal(JSON.parse(text(recovered)).items.length, 1)
     const recoveredDirect = await dispatch(
       'actions.list',
-      { taskId: task.id, agent: ['lead'], status: ['in_progress'] },
+      { taskId: task.id, agent: ['engineer'], status: ['in_progress'] },
       db,
       TMP,
       TMP,

@@ -1,6 +1,7 @@
 import * as p from '@clack/prompts'
 
 import { MaintenanceService } from '@/core/maintenance/operations'
+import { ACTIVE_ROLES } from '@/core/roles'
 
 import type { Provider } from '@/types'
 
@@ -19,7 +20,7 @@ export async function runReset(cwd: string, opts: ResetOptions): Promise<void> {
     let targets = opts.targets
     if (opts.provider && !targets) {
       targets = []
-      for (const role of ['lead', 'explorer', 'consultant', 'builder', 'reviewer']) {
+      for (const role of ACTIVE_ROLES) {
         const answer = opts.force ? true : await p.confirm({ message: `Remove ${role} role file?`, initialValue: false })
         if (p.isCancel(answer)) return
         if (answer) targets.push(role)

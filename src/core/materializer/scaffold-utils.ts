@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parse } from 'jsonc-parser'
 
 import { getDefaultHealthScriptPath } from '@/core/health-check'
 
@@ -9,10 +10,12 @@ import { CANONICAL_SKILLS, migrateSkills, reconcileCanonicalSkills } from './ski
 import { GITIGNORE_ENTRIES } from './templates'
 import { HEALTH_BAT, HEALTH_SH } from './templates'
 
+import type { ParseError } from 'jsonc-parser'
+
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
 /** Create only the native starter health check. Existing scripts are user-owned;
- * an opposite-platform script is intentionally left intact for a builder to
+ * an opposite-platform script is intentionally left intact for Engineer to
  * inspect and adapt instead of attempting unsafe shell translation. */
 export function ensureNativeHealthScaffold(
   cwd: string,
@@ -34,6 +37,32 @@ export function ensureNativeHealthScaffold(
  * batch call sites in `scaffold()` and `build()` drifted apart until
  * claude-code's `build()` was writing unconditionally while every other site
  * preserved. One helper, one policy. */
+
+/** Legacy roles are user-owned. Refuse implicit mixed-version generation. */
+export function preflightLegacyRoles(cwd: string, paths: string[], force = false): void {
+  const existing = paths.filter(path => existsSync(join(cwd, path)))
+  if (existing.length && !force) {
+    throw new Error(`Legacy AHK agent files require migration: ${existing.join(', ')}. Review customizations and use forced regeneration to back up and retire these files.`)
+  }
+  if (!existing.length || !force) return
+  const settings = paths[0]?.startsWith('.claude/')
+    ? [{ path: '.claude/settings.json', key: 'agent' }]
+    : paths[0]?.startsWith('.opencode/')
+      ? ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'].map(path => ({ path, key: 'default_agent' }))
+      : []
+  for (const { path, key } of settings) {
+    const absolute = join(cwd, path)
+    if (!existsSync(absolute)) continue
+    const errors: ParseError[] = []
+    const config = parse(readFileSync(absolute, 'utf8'), errors, { allowTrailingComma: true }) as Record<string, unknown> | undefined
+    if (errors.length || !config || typeof config !== 'object' || Array.isArray(config)) {
+      throw new Error(`Cannot inspect ${path} before retiring legacy agents. Resolve its invalid configuration before migration.`)
+    }
+    if (config[key] === 'lead' || config[key] === 'builder') {
+      throw new Error(`${path} selects legacy agent ${String(config[key])}. Review and change or remove ${key} manually before migration. AHK will preserve this user setting.`)
+    }
+  }
+}
 
 export interface AgentFileEntry {
   relPath: string

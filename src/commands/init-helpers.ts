@@ -81,7 +81,6 @@ export function applyConfigDefaults(params: {
 
   return {
     provider: params.provider,
-    agentPreferences: {},
     project: {
       name: params.name,
       description: params.description,
@@ -89,7 +88,7 @@ export function applyConfigDefaults(params: {
       agentsMd: './AGENTS.md',
     },
     // No `agents` key: role instructions live in the user-owned agent file;
-    // optional model choices are retained separately as agentPreferences. This object is the runtime
+    // This object is the runtime
     // twin of the config body emitted by configObjectBody() in templates.ts —
     // drift between the two is the bug this pairing has to keep out.
     database: { type: 'sqlite' as const },

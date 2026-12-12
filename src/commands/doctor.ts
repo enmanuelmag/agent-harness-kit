@@ -1,8 +1,10 @@
 import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import pc from 'picocolors'
 
 import { loadConfig } from '@/core/config'
 import { getDoctorStatus } from '@/core/doctor'
+import { legacyAgentFiles } from '@/core/materializer/native-agent-path'
 import { collectOperationalNotices } from '@/core/operational-notices'
 
 import { normalizeDatabaseDiagnostics } from '../core/database-diagnostics'
@@ -127,7 +129,18 @@ export async function runDoctor(cwd: string, opts: { db?: boolean } = {}): Promi
   }
 
   console.log('')
-  printAgentsSection(status.agents)
+  const legacy = config
+    ? legacyAgentFiles(config.provider).filter((path) => existsSync(join(cwd, path)))
+    : []
+  if (legacy.length) {
+    warn(
+      'v3 agents',
+      legacy.join(', '),
+      'Review local agent edits and native defaults. Use ahk build --force only when ready to back up and replace the agent files.'
+    )
+  } else {
+    printAgentsSection(status.agents)
+  }
 
   console.log('')
   printSkillsSection(status.skills)

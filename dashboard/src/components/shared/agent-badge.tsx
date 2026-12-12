@@ -4,6 +4,7 @@ interface Props {
 }
 
 const styles: Record<string, string> = {
+  engineer: 'bg-green-950 text-green-400',
   lead: 'bg-violet-950 text-violet-400',
   explorer: 'bg-sky-950 text-sky-300',
   builder: 'bg-green-950 text-green-400',

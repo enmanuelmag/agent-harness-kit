@@ -99,6 +99,8 @@ export const OUTPUT_SCHEMAS: Record<string, z.ZodType> = {
   'specs.link': z.object({ linked: z.literal(true) }),
   'specs.unlink': z.object({ unlinked: z.literal(true) }),
   'specs.validate': z.object({ valid: z.boolean(), errors: strings }),
+  'tasks.review.require': recorded,
+  'actions.review.verdict': recorded,
   'actions.start': z.object({ actionId: number }),
   'actions.write': recorded,
   'actions.complete': z.object({ status: string, completedAt: nullableString }),

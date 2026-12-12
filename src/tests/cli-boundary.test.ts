@@ -96,10 +96,10 @@ function interactiveCli(args: string[], cwd: string, responses: [string, string]
   })
 }
 
-const V2_ROLES = ['lead', 'explorer', 'consultant', 'builder', 'reviewer']
+const V2_ROLES = ['engineer', 'explorer', 'consultant', 'reviewer']
 async function assertInheritedV2(cwd: string) {
   const config = await loadConfig(cwd)
-  assert.deepEqual(config.agentPreferences?.['opencode-v2'], Object.fromEntries(V2_ROLES.map(role => [role, { model: 'inherit' }])))
+  assert.equal((config as unknown as Record<string, unknown>).agentPreferences, undefined)
   for (const role of V2_ROLES) assert.doesNotMatch(readFileSync(join(cwd, `.opencode/agents/${role}.md`), 'utf8').match(/^---\n([\s\S]*?)\n---/)![1], /^model:/m)
 }
 
@@ -122,43 +122,19 @@ test('OpenCode V2 init and provider migration inherit all roles without model pr
   await assertInheritedV2(migrated)
 })
 
-test('OpenCode V2 build and sync preserve partial saved models and fill inheritance without prompts in every force mode', () => {
-  const modes = [['build'], ['build', '--force'], ['sync'], ['sync', '--force'], ['sync', '--force', '--keep-models']]
-  for (const [index, args] of modes.entries()) {
-    const cwd = project(`v2-regenerate-${index}`)
-    const path = join(cwd, 'agent-harness-kit.config.json')
-    const original = JSON.stringify({ provider: 'opencode-v2', project: { name: 'V2 regenerate', description: 'test', docsPath: './docs' }, agentPreferences: { 'opencode-v2': { builder: { model: 'team/model#high' } } } })
-    writeFileSync(path, original)
+test('regeneration ignores historical model preferences and retired CLI options fail', () => {
+  const cwd = project('v2-regenerate')
+  const path = join(cwd, 'agent-harness-kit.config.json')
+  const original = JSON.stringify({ provider: 'opencode-v2', project: { name: 'Fixture', description: 'test', docsPath: './docs' }, agentPreferences: { 'opencode-v2': { builder: { model: 'team/model#high' } } } })
+  writeFileSync(path, original)
+  for (const args of [['build'], ['build', '--force'], ['sync'], ['sync', '--force']]) {
     const result = cli(args, cwd)
-    assert.equal(result.error, undefined, args.join(' '))
     assert.equal(result.status, 0, result.stderr || result.stdout)
-    assert.doesNotMatch(result.stdout, /OpenCode V2 model for/)
     assert.equal(readFileSync(path, 'utf8'), original)
-    const saved = JSON.parse(readFileSync(join(cwd, 'agent-harness-kit.config.local.json'), 'utf8')).agentPreferences['opencode-v2']
-    assert.deepEqual(saved, Object.fromEntries(V2_ROLES.map(role => [role, { model: role === 'builder' ? 'team/model#high' : 'inherit' }])))
-    assert.match(readFileSync(join(cwd, '.opencode/agents/builder.md'), 'utf8'), /^model: "team\/model#high"$/m)
-    assert.doesNotMatch(readFileSync(join(cwd, '.opencode/agents/lead.md'), 'utf8'), /^model:/m)
+    for (const role of V2_ROLES) assert.doesNotMatch(readFileSync(join(cwd, `.opencode/agents/${role}.md`), 'utf8'), /^model:/m)
   }
-})
-
-test('ahk models still prompts all OpenCode V2 roles and accepts Enter as inherit', async () => {
-  const cwd = project('v2-models')
-  writeFileSync(join(cwd, 'agent-harness-kit.config.json'), JSON.stringify({ provider: 'opencode-v2', project: { name: 'Models test', description: 'test', docsPath: './docs' } }))
-  const result = await interactiveCli(['models'], cwd, V2_ROLES.map(role => [`OpenCode V2 model for ${role} (blank = inherit)`, '']))
-  assert.equal(result.status, 0, result.output)
-  for (const role of V2_ROLES) assert.match(result.output, new RegExp(`OpenCode V2 model for ${role}`))
-  await assertInheritedV2(cwd)
-})
-
-test('ahk models apply-defaults applies inheritance without prompts', async () => {
-  const cwd = project('v2-apply-defaults')
-  writeFileSync(join(cwd, 'agent-harness-kit.config.json'), JSON.stringify({ provider: 'opencode-v2', project: { name: 'Models defaults', description: 'test', docsPath: './docs' } }))
-  const result = cli(['models', 'apply-defaults'], cwd)
-  assert.equal(result.error, undefined)
-  assert.equal(result.status, 0, result.stderr || result.stdout)
-  assert.match(result.stdout, /builder: inherit/)
-  assert.doesNotMatch(result.stdout, /OpenCode V2 model for/)
-  await assertInheritedV2(cwd)
+  assert.notEqual(cli(['models'], cwd).status, 0)
+  assert.notEqual(cli(['sync', '--capture-models'], cwd).status, 0)
 })
 
 test('capture retains original causes for sync throws and awaited non-Error rejections', async () => {
@@ -255,7 +231,7 @@ test('watch async reload failure is consumed once, closes and terminates without
     })
   )
   mkdirSync(join(cwd, '.opencode/agents'), { recursive: true })
-  const custom = join(cwd, '.opencode/agents/builder.md')
+  const custom = join(cwd, '.opencode/agents/engineer.md')
   writeFileSync(custom, '# User-owned builder\nPreserve this content.\n')
   const child = spawn(process.execPath, [CLI, 'build', '--watch'], {
     cwd,

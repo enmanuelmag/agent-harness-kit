@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { ACTIVE_ROLES, HISTORY_ROLES } from '@/core/roles'
+
 import { MAINTENANCE_TOOLS } from './maintenance-tools'
 import { recover } from './mcp-field-recovery'
 import * as recovery from './mcp-normalizers'
@@ -165,6 +167,18 @@ export const TOOLS = [
     outputSchema: OUTPUT_SCHEMAS['health.run'],
   },
   {
+    name: 'tasks.review.require',
+    description: 'Require independent review before this task may close. Record the specific reason.',
+    inputSchema: z.object({ taskId: z.number(), reason: z.string().min(1) }),
+    outputSchema: OUTPUT_SCHEMAS['tasks.review.require'],
+  },
+  {
+    name: 'actions.review.verdict',
+    description: 'Record an independent reviewer verdict for the current claim and implementation revision.',
+    inputSchema: z.object({ actionId: z.number(), verdict: z.enum(['approved', 'blocked']), evidence: z.string().min(1) }),
+    outputSchema: OUTPUT_SCHEMAS['actions.review.verdict'],
+  },
+  {
     name: 'actions.start',
     description: 'Start a new action for a task. Returns an actionId.',
     inputSchema: z.object({
@@ -173,7 +187,7 @@ export const TOOLS = [
         z
           .string()
           .describe(
-            'Agent name: lead | explorer | consultant | builder | reviewer | custom:<name>'
+            'Agent name: engineer | explorer | consultant | reviewer | custom:<name>'
           ),
         recovery.str,
         1
@@ -313,7 +327,7 @@ export const TOOLS = [
       'Write a validated, recipient-directed, bounded handoff for a completed action to resume work without loading the full history.',
     inputSchema: z.object({
       actionId: recover(z.number().describe('Producer action ID'), recovery.num, 0),
-      recipient: z.enum(['lead', 'explorer', 'consultant', 'builder', 'reviewer']),
+      recipient: z.enum(ACTIVE_ROLES),
       goal: recover(z.string(), recovery.str, 6),
       completed: recover(z.array(z.string()), recovery.requiredStringArray, 1),
       decisions: recover(z.array(z.string()), recovery.requiredStringArray, 2),
@@ -331,9 +345,9 @@ export const TOOLS = [
     inputSchema: z.object({
       taskId: recover(z.number().describe('Task ID'), recovery.num, 0),
       recipient: z
-        .enum(['lead', 'explorer', 'consultant', 'builder', 'reviewer'])
+        .enum(HISTORY_ROLES)
         .optional()
-        .describe('Recipient role; defaults to builder'),
+        .describe('Recipient role; defaults to engineer'),
     }),
     outputSchema: OUTPUT_SCHEMAS['actions.handoff.get'],
   },

@@ -5,7 +5,6 @@ import { claudeMaintenancePermissions } from './agent-restrictions'
 import { getMcpCommandParts } from './detect-package-manager'
 
 import type { PackageManager } from './detect-package-manager'
-import type { CodexAgentModelChoice } from '@/types'
 
 // ─── Claude Code ──────────────────────────────────────────────────────────────
 
@@ -102,8 +101,7 @@ export function mergeCursorPermissionsJson(filePath: string): void {
   writeFileSync(filePath, JSON.stringify(merged, null, 2) + '\n', 'utf8')
 }
 
-// Write `agent: "lead"` to .claude/settings.json — the correct Claude Code field
-// for setting which subagent runs as the main session thread.
+// Set an initial native agent only when the user has not configured one.
 export function mergeClaudeSettingsJson(filePath: string): void {
   mkdirSync(dirname(filePath), { recursive: true })
 
@@ -118,32 +116,13 @@ export function mergeClaudeSettingsJson(filePath: string): void {
 
   const merged = {
     ...existing,
-    agent: 'lead',
+    agent: existing.agent ?? 'engineer',
   }
 
   writeFileSync(filePath, JSON.stringify(merged, null, 2) + '\n', 'utf8')
 }
 
 // Merge MCP tool permissions into .claude/settings.local.json
-export const MCP_CLAUDE_PERMISSIONS_LEAD = [
-  ...claudeMaintenancePermissions('lead'),
-  'mcp__agent-harness-kit__health_run',
-  'mcp__agent-harness-kit__actions_start',
-  'mcp__agent-harness-kit__actions_write',
-  'mcp__agent-harness-kit__actions_complete',
-  'mcp__agent-harness-kit__actions_get',
-  'mcp__agent-harness-kit__actions_get_by_id',
-  'mcp__agent-harness-kit__actions_handoff_get',
-  'mcp__agent-harness-kit__actions_handoff_write',
-  'mcp__agent-harness-kit__actions_list',
-  'mcp__agent-harness-kit__actions_sections_get',
-  'mcp__agent-harness-kit__actions_sections_list',
-  'mcp__agent-harness-kit__tasks_acceptance_get',
-  'mcp__agent-harness-kit__tasks_repair_begin',
-  'mcp__agent-harness-kit__docs_search',
-  'mcp__agent-harness-kit__ahk_doctor',
-]
-
 export const MCP_CLAUDE_PERMISSIONS_EXPLORER = [
   ...claudeMaintenancePermissions('explorer'),
   'mcp__agent-harness-kit__actions_start',
@@ -163,8 +142,8 @@ export const MCP_CLAUDE_PERMISSIONS_EXPLORER = [
   'mcp__agent-harness-kit__ahk_doctor',
 ]
 
-export const MCP_CLAUDE_PERMISSIONS_BUILDER = [
-  ...claudeMaintenancePermissions('builder'),
+export const MCP_CLAUDE_PERMISSIONS_ENGINEER = [
+  ...claudeMaintenancePermissions('engineer'),
   'mcp__agent-harness-kit__actions_start',
   'mcp__agent-harness-kit__actions_write',
   'mcp__agent-harness-kit__actions_complete',
@@ -184,6 +163,8 @@ export const MCP_CLAUDE_PERMISSIONS_BUILDER = [
   'mcp__agent-harness-kit__tasks_archive',
   'mcp__agent-harness-kit__tasks_unarchive',
   'mcp__agent-harness-kit__tasks_acceptance_get',
+  'mcp__agent-harness-kit__tasks_acceptance_update',
+  'mcp__agent-harness-kit__tasks_review_require',
   'mcp__agent-harness-kit__docs_search',
   'mcp__agent-harness-kit__ahk_doctor',
 ]
@@ -194,6 +175,7 @@ export const MCP_CLAUDE_PERMISSIONS_REVIEWER = [
   'mcp__agent-harness-kit__actions_start',
   'mcp__agent-harness-kit__actions_write',
   'mcp__agent-harness-kit__actions_complete',
+  'mcp__agent-harness-kit__actions_review_verdict',
   'mcp__agent-harness-kit__actions_get',
   'mcp__agent-harness-kit__actions_get_by_id',
   'mcp__agent-harness-kit__actions_handoff_get',
@@ -239,9 +221,8 @@ export const MCP_CLAUDE_PERMISSIONS_CONSULTANT = [
 // Full union — used by mergeClaudeSettingsLocalJson for project-wide settings
 export const MCP_CLAUDE_PERMISSIONS = [
   ...new Set([
-    ...MCP_CLAUDE_PERMISSIONS_LEAD,
     ...MCP_CLAUDE_PERMISSIONS_EXPLORER,
-    ...MCP_CLAUDE_PERMISSIONS_BUILDER,
+    ...MCP_CLAUDE_PERMISSIONS_ENGINEER,
     ...MCP_CLAUDE_PERMISSIONS_REVIEWER,
     ...MCP_CLAUDE_PERMISSIONS_CONSULTANT,
   ]),
@@ -304,7 +285,7 @@ export function mergeOpencodeJson(
 
   const merged = {
     ...existing,
-    default_agent: 'lead',
+    default_agent: existing.default_agent ?? 'engineer',
     compaction: existing.compaction ?? { auto: true, prune: true, reserved: 10000 },
     permission: existing.permission ?? { write: 'ask' },
     mcp: {
@@ -406,26 +387,11 @@ export function setTomlTopLevelKey(content: string, key: string, value: string):
   return lines.join('\n')
 }
 
-/** Remove only a top-level scalar; leave section-specific settings and comments intact. */
-function removeTomlTopLevelKey(content: string, key: string): string {
-  const lines = content.split('\n')
-  const firstSection = lines.findIndex((line) => /^\s*\[/.test(line))
-  const end = firstSection === -1 ? lines.length : firstSection
-  const keyRe = new RegExp(`^\\s*${key}\\s*=\\s*[^#]*(#.*)?$`)
-  const index = lines.slice(0, end).findIndex((line) => keyRe.test(line))
-  if (index < 0) return content
-  const comment = lines[index].match(keyRe)?.[1]
-  if (comment) lines[index] = comment
-  else lines.splice(index, 1)
-  return lines.join('\n')
-}
-
 export function mergeCodexConfigToml(
   filePath: string,
   port: number,
   cwd: string,
-  pm: PackageManager = 'npm',
-  leadChoice?: CodexAgentModelChoice
+  pm: PackageManager = 'npm'
 ): void {
   mkdirSync(dirname(filePath), { recursive: true })
 
@@ -445,15 +411,6 @@ export function mergeCodexConfigToml(
   // Top-level defaults — written into the preamble, before any [section]
   // header. Merge-safe: only written once, a user's hand-edit is preserved
   // forever across re-runs (see `ensureTomlTopLevelKey`).
-  if (leadChoice?.model) {
-    content = setTomlTopLevelKey(content, 'model', leadChoice.model)
-    if (leadChoice.effort)
-      content = setTomlTopLevelKey(content, 'model_reasoning_effort', leadChoice.effort)
-    else content = removeTomlTopLevelKey(content, 'model_reasoning_effort')
-  } else {
-    content = ensureTomlTopLevelKey(content, 'model', 'gpt-5.6-terra')
-    content = ensureTomlTopLevelKey(content, 'model_reasoning_effort', 'medium')
-  }
   content = ensureTomlTopLevelKey(content, 'sandbox_mode', 'danger-full-access')
 
   content = mergeTomlSection(content, 'mcp_servers.agent-harness-kit', sectionBody)

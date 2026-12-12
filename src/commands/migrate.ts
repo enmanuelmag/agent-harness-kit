@@ -4,14 +4,7 @@ import pc from 'picocolors'
 import { loadConfig } from '@/core/config'
 import { MaintenanceService } from '@/core/maintenance/operations'
 
-import { defaultOpenCodeV2AgentModels, toPreferences } from './agent-preferences'
-import { promptClaudeAgentModels } from './claude-model-prompt'
-import { promptCodexAgentModels } from './codex-model-prompt'
-import { promptCursorAgentModels } from './cursor-model-prompt'
-
-import type { AgentName } from '@/core/materializer/agent-restrictions'
 import type { Provider } from '@/types'
-import type { ClaudeAgentModelChoice, CodexAgentModelChoice, CursorAgentModelChoice,OpenCodeV2AgentModelChoice } from '@/types'
 
 interface MigrateOptions {
   to?: string
@@ -47,44 +40,13 @@ export async function runMigrate(cwd: string, opts: MigrateOptions): Promise<voi
     return
   }
 
-  // Other interactive providers collect their native choices before generation.
-  // OpenCode V2 starts with inheritance; only `ahk models` asks for overrides.
-  const claudeAgentModels = await promptClaudeAgentModels(target)
-  const codexAgentModels = await promptCodexAgentModels(target)
-  const cursorAgentModels = await promptCursorAgentModels(target)
-  const opencodeV2AgentModels = defaultOpenCodeV2AgentModels(target)
-  const choices = choicesForMigrationTarget(target, {
-    claudeAgentModels,
-    codexAgentModels,
-    cursorAgentModels,
-    opencodeV2AgentModels,
-  })
   const service = new MaintenanceService(cwd)
   try {
-    const preferences = toPreferences(target, choices)
-    const plan = await service.execute('migrate.provider.plan', { to: target, choices: preferences[target], force: true })
+    const plan = await service.execute('migrate.provider.plan', { to: target, force: true })
     if (!plan.ok) throw new Error(`${plan.code}: ${plan.message ?? ''}`)
     const result = await service.execute('migrate.provider.apply', { planId: plan.data!.planId })
     if (!result.ok) throw new Error(`${result.code}: ${result.message ?? ''}`)
     p.log.success(`Migrated to ${target}; stored configuration and generated files updated.`)
   } finally { await service.dispose() }
 
-}
-
-/** Select target-native preferences explicitly: guarded prompts for the other
- * providers return empty maps, so nullish coalescing would choose the wrong one. */
-export function choicesForMigrationTarget(
-  target: Provider,
-  choices: {
-    claudeAgentModels: Partial<Record<AgentName, ClaudeAgentModelChoice>>
-    codexAgentModels: Partial<Record<AgentName, CodexAgentModelChoice>>
-    opencodeV2AgentModels?: Partial<Record<AgentName, OpenCodeV2AgentModelChoice>>
-    cursorAgentModels: Partial<Record<AgentName, CursorAgentModelChoice>>
-  }
-) {
-  if (target === 'claude-code') return choices.claudeAgentModels
-  if (target === 'codex-cli') return choices.codexAgentModels
-  if (target === 'opencode-v2') return choices.opencodeV2AgentModels ?? {}
-  if (target === 'cursor') return choices.cursorAgentModels
-  return {}
 }

@@ -21,6 +21,9 @@ import { injectDelegationGuidance } from './templates'
 export const CANONICAL_SKILLS = [
   'ahk-docs',
   'ahk-ask',
+  'ahk-explore',
+  'ahk-implement',
+  'ahk-verify',
   'ahk-consultant',
   'ahk-triage',
   'ahk-review',

@@ -4,9 +4,10 @@ import { join, resolve } from 'node:path'
 import { renderDelegationGuidance } from './delegation-guidance'
 import { detectPackageManager } from './detect-package-manager'
 import { mergeCodexConfigToml } from './mcp-merge'
-import { LEGACY_CODEX_LEAD, nativeAgentFilename } from './native-agent-path'
+import { legacyAgentFiles } from './native-agent-path'
 import {
   appendGitignore,
+  preflightLegacyRoles,
   reconcileGeneratedFiles,
   stampGenerated,
   writeAgentFiles,
@@ -14,10 +15,9 @@ import {
 } from './scaffold-utils'
 import { ensureNativeHealthScaffold } from './scaffold-utils'
 import {
-  agentBuilderToml,
   agentConsultantToml,
+  agentEngineerAsDefaultToml,
   agentExplorerToml,
-  agentLeadAsDefaultToml,
   agentReviewerToml,
   agentsMd,
 } from './templates'
@@ -26,59 +26,21 @@ import type { BuildMaterializerOptions, BuildReport, Materializer } from './inde
 import type { AgentFileEntry } from './scaffold-utils'
 import type { HarnessConfig, Provider, ScaffoldOptions } from '@/types'
 
-/** Agent files this provider owns. Shared by `scaffold()` and `build()`.
- *
- *  `default.toml` is the sole native projection of the logical lead role.
- *  It overrides the fallback subagent, not the primary interactive session.
- *  Agent files remain user-owned and regenerate only with --force.
- *
- *  `modelsByRole` is optional, collected via `promptCodexAgentModels` (Codex
- *  CLI only). It is populated by `scaffold()` (from `ahk init`'s per-role
- *  model+effort prompt), and can also be threaded into `build()` via
- *  `BuildMaterializerOptions.codexAgentModels`. A plain `ahk build` (no
- *  `--force`) never collects models, so `build()`'s default call still passes
- *  no second argument here, and existing agent files are left untouched
- *  regardless (see `writeAgentFiles`'s user-ownership policy). Exported —
- *  mirroring `claude-code.ts`'s exported `claudeAgentFiles` — so it can be
- *  tested directly with an explicit map, without mocking `@clack/prompts`. */
-export function codexAgentFiles(
-  config: HarnessConfig,
-  modelsByRole?: ScaffoldOptions['codexAgentModels'],
-  _capabilityHints = ''
-): AgentFileEntry[] {
-  const projectName = config.project.name
+/** User-owned agent files generated for this provider. */
+export function codexAgentFiles(config: HarnessConfig): AgentFileEntry[] {
+  const vars = { projectName: config.project.name }
   return [
-    {
-      relPath: `.codex/agents/${nativeAgentFilename('codex-cli', 'lead')}`,
-      content: agentLeadAsDefaultToml(
-        { projectName },
-        modelsByRole?.lead,
-        renderDelegationGuidance('codex-cli', 'lead')
-      ),
-    },
-    {
-      relPath: '.codex/agents/explorer.toml',
-      content: agentExplorerToml({ projectName }, modelsByRole?.explorer),
-    },
-    {
-      relPath: '.codex/agents/consultant.toml',
-      content: agentConsultantToml({ projectName }, modelsByRole?.consultant),
-    },
-    {
-      relPath: '.codex/agents/builder.toml',
-      content: agentBuilderToml({ projectName }, modelsByRole?.builder),
-    },
-    {
-      relPath: '.codex/agents/reviewer.toml',
-      content: agentReviewerToml({ projectName }, modelsByRole?.reviewer),
-    },
-
+    { relPath: '.codex/agents/default.toml', content: agentEngineerAsDefaultToml(vars, renderDelegationGuidance('codex-cli', 'engineer')) },
+    { relPath: '.codex/agents/explorer.toml', content: agentExplorerToml(vars) },
+    { relPath: '.codex/agents/consultant.toml', content: agentConsultantToml(vars) },
+    { relPath: '.codex/agents/reviewer.toml', content: agentReviewerToml(vars) },
   ]
 }
 
 export class CodexCliMaterializer implements Materializer {
   async scaffold(config: HarnessConfig, opts: ScaffoldOptions): Promise<void> {
-    const { cwd, codexAgentModels } = opts
+    const { cwd } = opts
+    preflightLegacyRoles(cwd, legacyAgentFiles('codex-cli'))
 
     const write = (relPath: string, content: string, mode?: number) => {
       const abs = join(cwd, relPath)
@@ -94,17 +56,14 @@ export class CodexCliMaterializer implements Materializer {
     ensureNativeHealthScaffold(cwd)
 
     // .codex/agents/ — user-owned: create when missing, never overwrite
-    writeAgentFiles(cwd, codexAgentFiles(config, codexAgentModels))
+    writeAgentFiles(cwd, codexAgentFiles(config))
 
-    // .codex/config.toml — MERGE, never overwrite whole file. An explicit
-    // lead choice becomes the project default. Detect the
-    // project's package manager fresh from cwd so the spawned command matches npm/pnpm/yarn.
+    // Merge MCP configuration while preserving native project settings.
     mergeCodexConfigToml(
       join(cwd, '.codex/config.toml'),
       config.tools.mcp.port,
       cwd,
-      detectPackageManager(cwd),
-      codexAgentModels?.lead
+      detectPackageManager(cwd)
     )
 
     appendGitignore(cwd)
@@ -116,6 +75,7 @@ export class CodexCliMaterializer implements Materializer {
     cwd: string,
     opts: BuildMaterializerOptions = {}
   ): Promise<BuildReport> {
+    preflightLegacyRoles(cwd, legacyAgentFiles('codex-cli'), opts.force)
     // AGENTS.md is DERIVED FROM CONFIG. Reconcile against the provenance marker:
     // untouched files propagate config changes, hand-edited files are preserved
     // (and reported), --force regenerates after backing up.
@@ -125,10 +85,10 @@ export class CodexCliMaterializer implements Materializer {
       { force: opts.force, backupRoot: join(cwd, config.storage.dir, 'backups') }
     )
 
-    const agents = writeAgentFiles(cwd, codexAgentFiles(config, opts.codexAgentModels), {
+    const agents = writeAgentFiles(cwd, codexAgentFiles(config), {
       force: opts.force,
       backupRoot: join(cwd, config.storage.dir, 'backups'),
-      retire: [LEGACY_CODEX_LEAD],
+      retire: legacyAgentFiles('codex-cli'),
     })
 
     // Re-detecting on every build self-corrects the command if the user
@@ -137,8 +97,7 @@ export class CodexCliMaterializer implements Materializer {
       join(cwd, '.codex/config.toml'),
       config.tools.mcp.port,
       cwd,
-      detectPackageManager(cwd),
-      opts.force ? opts.codexAgentModels?.lead : undefined
+      detectPackageManager(cwd)
     )
     const skills = writeSkills(
       cwd,

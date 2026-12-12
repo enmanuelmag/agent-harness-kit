@@ -63,34 +63,34 @@ describe('automatic MCP task health gate', () => {
   })
 
   test('claim runs health and enables normal work on a pass', async () => {
-    const claim = await dispatch('tasks.claim', { id: taskId, agent: 'lead' }, db, TMP, TMP, config)
+    const claim = await dispatch('tasks.claim', { id: taskId, agent: 'engineer' }, db, TMP, TMP, config)
     assert.equal(claim.isError, false)
     assert.equal(body(claim).health?.state, 'passed')
     assert.equal(body(claim).executionMode, 'normal')
     assert.equal(
-      (await dispatch('actions.start', { taskId, agent: 'builder' }, db, TMP, TMP, config)).isError,
+      (await dispatch('actions.start', { taskId, agent: 'engineer' }, db, TMP, TMP, config)).isError,
       false
     )
   })
 
   test('failed claim remains owned and blocks builder until an audited repair', async () => {
     writeFileSync(join(TMP, 'health.sh'), '#!/usr/bin/env bash\nexit 1\n')
-    const claim = await dispatch('tasks.claim', { id: taskId, agent: 'lead' }, db, TMP, TMP, config)
+    const claim = await dispatch('tasks.claim', { id: taskId, agent: 'engineer' }, db, TMP, TMP, config)
     assert.equal(claim.isError, true)
     assert.equal(body(claim).executionMode, 'blocked')
-    assert.equal((await db.getTaskById(taskId))?.assigned_to, 'lead')
+    assert.equal((await db.getTaskById(taskId))?.assigned_to, 'engineer')
     assert.equal(
       (await dispatch('actions.start', { taskId, agent: 'explorer' }, db, TMP, TMP, config))
         .isError,
       false
     )
     await assert.rejects(
-      () => dispatch('actions.start', { taskId, agent: 'builder' }, db, TMP, TMP, config),
+      () => dispatch('actions.start', { taskId, agent: 'engineer' }, db, TMP, TMP, config),
       /execution mode is 'blocked'/
     )
     const repair = await dispatch(
       'tasks.repair.begin',
-      { taskId, actor: 'lead', reason: 'health script must be repaired', scope: 'health.sh only' },
+      { taskId, actor: 'engineer', reason: 'health script must be repaired', scope: 'health.sh only' },
       db,
       TMP,
       TMP,
@@ -99,16 +99,16 @@ describe('automatic MCP task health gate', () => {
     assert.equal(repair.isError, false)
     assert.equal(body(repair).task?.execution_mode, 'repair')
     assert.equal(
-      (await dispatch('actions.start', { taskId, agent: 'builder' }, db, TMP, TMP, config)).isError,
+      (await dispatch('actions.start', { taskId, agent: 'engineer' }, db, TMP, TMP, config)).isError,
       false
     )
   })
 
   test('repair entry requires failed server-owned health evidence', async () => {
-    await dispatch('tasks.claim', { id: taskId, agent: 'lead' }, db, TMP, TMP, config)
+    await dispatch('tasks.claim', { id: taskId, agent: 'engineer' }, db, TMP, TMP, config)
     const denied = await dispatch(
       'tasks.repair.begin',
-      { taskId, actor: 'lead', reason: 'no failure', scope: 'none' },
+      { taskId, actor: 'engineer', reason: 'no failure', scope: 'none' },
       db,
       TMP,
       TMP,
@@ -120,7 +120,7 @@ describe('automatic MCP task health gate', () => {
 
   test('repair audit references persisted failed evidence and rejects duplicates or blank audit fields', async () => {
     writeFileSync(join(TMP, 'health.sh'), '#!/usr/bin/env bash\nexit 1\n')
-    await dispatch('tasks.claim', { id: taskId, agent: 'lead' }, db, TMP, TMP, config)
+    await dispatch('tasks.claim', { id: taskId, agent: 'engineer' }, db, TMP, TMP, config)
     const blank = await dispatch(
       'tasks.repair.begin',
       { taskId, actor: ' ', reason: ' ', scope: ' ' },
@@ -133,7 +133,7 @@ describe('automatic MCP task health gate', () => {
     assert.equal(body(blank).error, 'invalid_repair_audit')
     const repair = await dispatch(
       'tasks.repair.begin',
-      { taskId, actor: 'lead', reason: 'broken check', scope: 'health.sh' },
+      { taskId, actor: 'engineer', reason: 'broken check', scope: 'health.sh' },
       db,
       TMP,
       TMP,
@@ -152,7 +152,7 @@ describe('automatic MCP task health gate', () => {
     assert.equal(runs[0].status, 'failed')
     const duplicate = await dispatch(
       'tasks.repair.begin',
-      { taskId, actor: 'lead', reason: 'again', scope: 'health.sh' },
+      { taskId, actor: 'engineer', reason: 'again', scope: 'health.sh' },
       db,
       TMP,
       TMP,
@@ -163,7 +163,7 @@ describe('automatic MCP task health gate', () => {
   })
 
   test('superseded runs and released claims cannot authorize completion or repair', async () => {
-    await dispatch('tasks.claim', { id: taskId, agent: 'lead' }, db, TMP, TMP, config)
+    await dispatch('tasks.claim', { id: taskId, agent: 'engineer' }, db, TMP, TMP, config)
     const first = await runTaskHealthCheck(db, TMP, config, taskId)
     const second = await runTaskHealthCheck(db, TMP, config, taskId)
     assert.equal(await db.resolveHealthMode(taskId, first, 'manual'), null)
@@ -176,7 +176,7 @@ describe('automatic MCP task health gate', () => {
     assert.equal(await db.finalizeVerifiedTask(taskId, final), null)
     const reclaimed = await dispatch(
       'tasks.claim',
-      { id: taskId, agent: 'lead' },
+      { id: taskId, agent: 'engineer' },
       db,
       TMP,
       TMP,
@@ -185,7 +185,7 @@ describe('automatic MCP task health gate', () => {
     assert.equal(reclaimed.isError, false)
     const repair = await dispatch(
       'tasks.repair.begin',
-      { taskId, actor: 'lead', reason: 'old failure', scope: 'none' },
+      { taskId, actor: 'engineer', reason: 'old failure', scope: 'none' },
       db,
       TMP,
       TMP,
@@ -199,7 +199,7 @@ describe('automatic MCP task health gate', () => {
   })
 
   test('done runs fresh health itself and keeps a failed task open', async () => {
-    await dispatch('tasks.claim', { id: taskId, agent: 'lead' }, db, TMP, TMP, config)
+    await dispatch('tasks.claim', { id: taskId, agent: 'engineer' }, db, TMP, TMP, config)
     writeFileSync(join(TMP, 'health.sh'), '#!/usr/bin/env bash\necho failed\nexit 1\n')
     const done = await dispatch(
       'tasks.update',
@@ -216,9 +216,9 @@ describe('automatic MCP task health gate', () => {
   })
 
   test('done closes after its own fresh health pass', async () => {
-    await dispatch('tasks.claim', { id: taskId, agent: 'lead' }, db, TMP, TMP, config)
+    await dispatch('tasks.claim', { id: taskId, agent: 'engineer' }, db, TMP, TMP, config)
     const orphan = body(
-      await dispatch('actions.start', { taskId, agent: 'builder' }, db, TMP, TMP, config)
+      await dispatch('actions.start', { taskId, agent: 'engineer' }, db, TMP, TMP, config)
     ).actionId
     assert.equal(typeof orphan, 'number')
     const done = await dispatch(

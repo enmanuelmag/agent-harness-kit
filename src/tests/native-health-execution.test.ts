@@ -25,7 +25,7 @@ for (const directory of ['workspace with spaces', 'workspace & (checks) ! %TEMP%
       const cwd = join(root, directory)
       mkdirSync(join(cwd, '.opencode', 'agents'), { recursive: true })
       mkdirSync(join(cwd, '.harness'), { recursive: true })
-      for (const role of ['lead', 'explorer', 'consultant', 'builder', 'reviewer']) {
+      for (const role of ['engineer', 'explorer', 'consultant', 'reviewer']) {
         writeFileSync(join(cwd, '.opencode', 'agents', `${role}.md`), role)
       }
       // Stateless health checks existence, without opening the fixture database.

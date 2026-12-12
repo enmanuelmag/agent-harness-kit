@@ -8,12 +8,10 @@ import { fileURLToPath } from 'node:url'
 import { renderDelegationGuidance } from '@/core/materializer/delegation-guidance'
 import { writeSkills } from '@/core/materializer/scaffold-utils'
 import {
-  agentBuilder,
   agentConsultant,
+  agentEngineer,
+  agentEngineerAsDefaultToml,
   agentExplorer,
-  agentLead,
-  agentLeadAsDefaultToml,
-  agentLeadToml,
   agentReviewer,
   injectDelegationGuidance,
 } from '@/core/materializer/templates'
@@ -22,8 +20,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 
 describe('delegation guidance', () => {
   describe('renderDelegationGuidance', () => {
-    it('produces @mention references for claude-code lead', () => {
-      const result = renderDelegationGuidance('claude-code', 'lead')
+    it('produces @mention references for claude-code engineer', () => {
+      const result = renderDelegationGuidance('claude-code', 'engineer')
       assert.ok(result.includes('@'), 'should contain @mention references')
       assert.ok(result.includes('Sequential'), 'should have Sequential key')
       assert.ok(result.includes('Parallel'), 'should have Parallel key')
@@ -31,8 +29,8 @@ describe('delegation guidance', () => {
       assert.ok(result.includes('Wait For Completion'), 'should have Wait For Completion key')
     })
 
-    it('produces @mention output for opencode lead', () => {
-      const result = renderDelegationGuidance('opencode', 'lead')
+    it('produces @mention output for opencode engineer', () => {
+      const result = renderDelegationGuidance('opencode', 'engineer')
       assert.ok(result.includes('@'), 'should contain @mention references')
       assert.ok(result.includes('Sequential'))
       assert.ok(result.includes('Parallel'))
@@ -41,7 +39,7 @@ describe('delegation guidance', () => {
     })
 
     it('uses Codex-native delegation guidance without invented commands', () => {
-      const result = renderDelegationGuidance('codex-cli', 'lead')
+      const result = renderDelegationGuidance('codex-cli', 'engineer')
       assert.ok(result.includes('bounded, independent work'))
       assert.ok(result.includes('delegate'), 'should mention delegate')
       assert.ok(result.includes('Parallel'))
@@ -51,8 +49,8 @@ describe('delegation guidance', () => {
       assert.ok(!result.includes('status commands'))
     })
 
-    it('produces /tasks output for grok-cli lead', () => {
-      const result = renderDelegationGuidance('grok-cli', 'lead')
+    it('produces /tasks output for grok-cli engineer', () => {
+      const result = renderDelegationGuidance('grok-cli', 'engineer')
       assert.ok(result.includes('/tasks'), 'should mention /tasks')
       assert.ok(result.includes('Sequential'))
       assert.ok(result.includes('Parallel'))
@@ -60,7 +58,7 @@ describe('delegation guidance', () => {
     })
 
     it('uses Cursor custom-subagent guidance without invented status commands', () => {
-      const result = renderDelegationGuidance('cursor', 'lead')
+      const result = renderDelegationGuidance('cursor', 'engineer')
       assert.ok(result.includes('/<role-name>'))
       assert.ok(result.includes('scopes do not overlap'))
       assert.ok(!result.includes('/tasks'))
@@ -69,15 +67,15 @@ describe('delegation guidance', () => {
 
     it('returns empty string for unknown provider', () => {
       // @ts-expect-error - testing invalid provider
-      const result = renderDelegationGuidance('unknown-provider', 'lead')
+      const result = renderDelegationGuidance('unknown-provider', 'engineer')
       assert.equal(result, '')
     })
   })
 
-  describe('agentLead with delegation guidance', () => {
+  describe('agentEngineer with delegation guidance', () => {
     it('includes Provider Delegation Guidance section when delegationGuidance is passed', () => {
-      const guidance = renderDelegationGuidance('claude-code', 'lead')
-      const result = agentLead({ projectName: 'TestProject' }, '', guidance)
+      const guidance = renderDelegationGuidance('claude-code', 'engineer')
+      const result = agentEngineer({ projectName: 'TestProject' }, '', guidance)
       assert.ok(
         result.includes('## Provider Delegation Guidance'),
         'should contain delegation section heading'
@@ -86,7 +84,7 @@ describe('delegation guidance', () => {
     })
 
     it('omits Provider Delegation Guidance when no delegationGuidance is provided', () => {
-      const result = agentLead({ projectName: 'TestProject' })
+      const result = agentEngineer({ projectName: 'TestProject' })
       assert.ok(
         !result.includes('## Provider Delegation Guidance'),
         'should NOT contain delegation section'
@@ -94,9 +92,9 @@ describe('delegation guidance', () => {
     })
 
     it('places delegation guidance after research tools when both are provided', () => {
-      const guidance = renderDelegationGuidance('claude-code', 'lead')
+      const guidance = renderDelegationGuidance('claude-code', 'engineer')
       const hints = 'Some capability hints'
-      const result = agentLead({ projectName: 'TestProject' }, hints, guidance)
+      const result = agentEngineer({ projectName: 'TestProject' }, hints, guidance)
       assert.ok(result.includes('## Available Research Tools'))
       assert.ok(result.includes('## Provider Delegation Guidance'))
       // Delegation guidance should come after research tools
@@ -112,11 +110,6 @@ describe('delegation guidance', () => {
       assert.ok(!result.includes('## Provider Delegation Guidance'))
     })
 
-    it('agentBuilder does not contain Provider Delegation Guidance', () => {
-      const result = agentBuilder({ projectName: 'TestProject' })
-      assert.ok(!result.includes('## Provider Delegation Guidance'))
-    })
-
     it('agentConsultant does not contain Provider Delegation Guidance', () => {
       const result = agentConsultant({ projectName: 'TestProject' })
       assert.ok(!result.includes('## Provider Delegation Guidance'))
@@ -128,32 +121,32 @@ describe('delegation guidance', () => {
     })
   })
 
-  describe('all four providers produce delegation guidance for lead', () => {
-    it('claude-code lead gets delegation guidance', () => {
-      const result = agentLead(
+  describe('all four providers produce delegation guidance for engineer', () => {
+    it('claude-code engineer gets delegation guidance', () => {
+      const result = agentEngineer(
         { projectName: 'TestProject' },
         '',
-        renderDelegationGuidance('claude-code', 'lead')
+        renderDelegationGuidance('claude-code', 'engineer')
       )
       assert.ok(result.includes('## Provider Delegation Guidance'))
       assert.ok(result.includes('@'))
     })
 
-    it('opencode lead gets delegation guidance', () => {
-      const result = agentLead(
+    it('opencode engineer gets delegation guidance', () => {
+      const result = agentEngineer(
         { projectName: 'TestProject' },
         '',
-        renderDelegationGuidance('opencode', 'lead')
+        renderDelegationGuidance('opencode', 'engineer')
       )
       assert.ok(result.includes('## Provider Delegation Guidance'))
       assert.ok(result.includes('@'))
     })
 
-    it('codex-cli lead gets delegation guidance', () => {
-      const result = agentLead(
+    it('codex-cli engineer gets delegation guidance', () => {
+      const result = agentEngineer(
         { projectName: 'TestProject' },
         '',
-        renderDelegationGuidance('codex-cli', 'lead')
+        renderDelegationGuidance('codex-cli', 'engineer')
       )
       assert.ok(result.includes('## Provider Delegation Guidance'))
       assert.ok(result.includes('bounded, independent work'))
@@ -161,11 +154,11 @@ describe('delegation guidance', () => {
       assert.ok(result.includes('/agent'))
     })
 
-    it('grok-cli lead gets delegation guidance', () => {
-      const result = agentLead(
+    it('grok-cli engineer gets delegation guidance', () => {
+      const result = agentEngineer(
         { projectName: 'TestProject' },
         '',
-        renderDelegationGuidance('grok-cli', 'lead')
+        renderDelegationGuidance('grok-cli', 'engineer')
       )
       assert.ok(result.includes('## Provider Delegation Guidance'))
       assert.ok(result.includes('/tasks'))
@@ -174,25 +167,24 @@ describe('delegation guidance', () => {
 })
 
 describe('Codex TOML delegation', () => {
-  it('agentLeadToml includes Provider Delegation Guidance section', () => {
-    const guidance = renderDelegationGuidance('codex-cli', 'lead')
-    const result = agentLeadToml({ projectName: 'TestProject' }, undefined, guidance)
-    assert.ok(result.includes('Provider Delegation Guidance'), 'should contain delegation section')
-    assert.ok(result.includes(guidance), 'should contain rendered guidance text')
-  })
-
-  it('agentLeadAsDefaultToml includes Provider Delegation Guidance section', () => {
-    const guidance = renderDelegationGuidance('codex-cli', 'lead')
-    const result = agentLeadAsDefaultToml({ projectName: 'TestProject' }, undefined, guidance)
+  it('agentEngineerAsDefaultToml includes Provider Delegation Guidance section', () => {
+    const guidance = renderDelegationGuidance('codex-cli', 'engineer')
+    const result = agentEngineerAsDefaultToml({ projectName: 'TestProject' }, guidance)
     assert.ok(result.includes('Provider Delegation Guidance'), 'should contain delegation section')
     assert.ok(result.includes(guidance), 'should contain rendered guidance text')
   })
 })
 
 describe('injectDelegationGuidance fallback', () => {
+  it('retains frontmatter, one heading and the complete body when no research hints exist', () => {
+    const prefix = '---\nname: engineer\ndescription: >\n  Own a task.\n---\n\n# Engineer\n\n'
+    const result = injectDelegationGuidance(prefix + 'Work directly.', 'Delegate when needed.')
+    assert.equal(result, prefix + '## Provider Delegation Guidance\n\nDelegate when needed.\n\nWork directly.')
+  })
+
   it('falls back to H1 when no Available Research Tools section exists', () => {
-    const minimalMd = '# Lead Agent\n\nThis is the lead agent.\n'
-    const guidance = renderDelegationGuidance('claude-code', 'lead')
+    const minimalMd = '# Engineer Agent\n\nThis is the engineer agent.\n'
+    const guidance = renderDelegationGuidance('claude-code', 'engineer')
     const result = injectDelegationGuidance(minimalMd, guidance)
     assert.ok(result.includes('## Provider Delegation Guidance'))
     assert.ok(result.indexOf('## Provider Delegation Guidance') > 0)
@@ -227,6 +219,9 @@ describe('coordination skill injection', () => {
       for (const skillName of [
         'ahk-docs',
         'ahk-ask',
+        'ahk-explore',
+        'ahk-implement',
+        'ahk-verify',
         'ahk-consultant',
         'ahk-triage',
         'ahk-review',
@@ -276,6 +271,9 @@ describe('coordination skill injection', () => {
       writeSkills(tmpDir, '.skills')
       for (const skillName of [
         'ahk-ask',
+        'ahk-explore',
+        'ahk-implement',
+        'ahk-verify',
         'ahk-consultant',
         'ahk-triage',
         'ahk-review',

@@ -75,7 +75,7 @@ export function prepareOpenCodeV2Config(cwd: string, config: HarnessConfig, migr
   }
   if (current.native && (current.native.type !== 'local' || (!Array.isArray(current.native.command) || !current.native.command.length || !current.native.command.every(part => typeof part === 'string' && part.length > 0)))) throw new Error('Customized AHK MCP transport conflicts with generated local stdio transport.')
   if (current.value.$schema === undefined) edit(['$schema'], 'https://opencode.ai/config.json')
-  if (current.value.default_agent === undefined || current.value.default_agent === 'lead') edit(['default_agent'], 'lead')
+  if (current.value.default_agent === undefined) edit(['default_agent'], 'engineer')
   if (current.value.compaction === undefined) edit(['compaction'], { auto: true, buffer: 10000 })
   else if (migrateV1 && JSON.stringify(current.value.compaction) === JSON.stringify({ auto: true, prune: true, reserved: 10000 })) {
     edit(['compaction', 'prune'], undefined); edit(['compaction', 'reserved'], undefined); edit(['compaction', 'buffer'], 10000)

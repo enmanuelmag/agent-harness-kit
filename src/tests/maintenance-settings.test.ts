@@ -27,35 +27,22 @@ function fixture() {
   const globalPath = join(cwd, 'global.json')
   return { cwd, globalPath, close: () => rmSync(cwd, { recursive: true, force: true }) }
 }
-test('managed overlay preserves base bytes and replaces role objects while merging providers', async () => {
+test('managed overlay preserves legacy preferences without accepting preference writes', async () => {
   const f = fixture()
   try {
     const path = join(f.cwd, 'agent-harness-kit.config.json')
-    const raw = JSON.stringify({
-      provider: 'cursor',
-      project: { name: 'fixture' },
-      storage: { projectId: 'fixed' },
-      agentPreferences: {
-        cursor: { lead: { model: 'a', reasoningEffort: 'high' }, builder: { model: 'b' } },
-      },
-    })
+    const raw = JSON.stringify({ provider: 'cursor', project: { name: 'fixture' }, agentPreferences: { cursor: { lead: { model: 'a' } } } })
     writeFileSync(path, raw)
-    assert.equal(
-      (
-        await updateManagedConfig(f.cwd, {
-          agentPreferences: { cursor: { lead: { model: 'inherit' } } },
-        })
-      ).ok,
-      true
-    )
-    const config = await loadConfig(f.cwd)
-    assert.deepEqual(config.agentPreferences?.cursor?.lead, { model: 'inherit' })
-    assert.deepEqual(config.agentPreferences?.cursor?.builder, { model: 'b' })
+    const overlay = join(f.cwd, MANAGED_CONFIG_NAME)
+    const prior = { agentPreferences: { cursor: { builder: { model: 'custom' } } }, unrelated: true }
+    writeFileSync(overlay, JSON.stringify(prior))
+    assert.equal((await updateManagedConfig(f.cwd, { agentPreferences: { cursor: { lead: { model: 'new' } } } })).ok, false)
+    assert.equal((await updateManagedConfig(f.cwd, { provider: 'claude-code' })).ok, true)
+    assert.deepEqual(JSON.parse(readFileSync(overlay, 'utf8')).agentPreferences, prior.agentPreferences)
     assert.equal(readFileSync(path, 'utf8'), raw)
-  } finally {
-    f.close()
-  }
+  } finally { f.close() }
 })
+
 test('global merge preserves unrelated data and private mode; project override and unset restore source', async () => {
   const f = fixture()
   try {

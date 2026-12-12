@@ -7,7 +7,7 @@ import { NotificationService } from './notifications/runtime'
 import { ActionRepository } from './repositories/ActionRepository'
 import { StatsRepository } from './repositories/StatsRepository'
 import { TaskRepository } from './repositories/TaskRepository'
-import { actionDeniedMessage, canStartAction } from './task-execution-policy'
+import { actionDeniedMessage, canStartAction, isImplementationAgent } from './task-execution-policy'
 
 import type { DBDriver } from './drivers/types'
 import type { SQLiteMaintenanceToken } from './sqlite-ownership'
@@ -179,6 +179,9 @@ export class HarnessDB {
     const now = clock.toISOString()
     const cutoff = new Date(clock.getTime() - ttlMs).toISOString()
     return this.driver.transaction(async (tx) => {
+      await tx.exec('UPDATE tasks SET updated_at = updated_at WHERE id = ?', [id])
+      const task = await new TaskRepository(tx).getById(id)
+      if (!task || !(await this.reviewSatisfied(tx, task))) return null
       const changed = await tx.exec(
         `UPDATE tasks SET status = 'done', execution_mode = 'normal', completed_at = ?, updated_at = ?
          WHERE id = ? AND archived_at IS NULL AND status != 'done'
@@ -314,9 +317,12 @@ export class HarnessDB {
 
   async beginVerification(taskId: number): Promise<TaskRow | null> {
     return this.driver.transaction(async (tx) => {
+      await tx.exec('UPDATE tasks SET updated_at = updated_at WHERE id = ?', [taskId])
       const tasks = new TaskRepository(tx)
       const task = await tasks.getById(taskId)
       if (!task || task.archived_at || task.status === 'done') return null
+      if (!(await this.reviewSatisfied(tx, task)))
+        throw new Error('Independent review is required or the recorded approval is stale')
       const changed = await tasks.setExecutionMode(
         taskId,
         'verifying',
@@ -340,6 +346,7 @@ export class HarnessDB {
     if (result.state !== 'passed') return null
     const now = new Date().toISOString()
     const completed = await this.driver.transaction(async (tx) => {
+      await tx.exec('UPDATE tasks SET updated_at = updated_at WHERE id = ?', [taskId])
       const tasks = new TaskRepository(tx)
       const task = await tasks.getById(taskId)
       if (
@@ -351,6 +358,7 @@ export class HarnessDB {
         task.health_status !== 'passed'
       )
         return null
+      if (!(await this.reviewSatisfied(tx, task))) return null
       const changed = await tx.exec(
         `UPDATE tasks SET status = 'done', execution_mode = 'normal', completed_at = ?, updated_at = ? WHERE id = ? AND claim_generation = ? AND execution_mode = 'verifying'`,
         [now, now, taskId, result.claimGeneration]
@@ -398,11 +406,89 @@ export class HarnessDB {
     return this.tasks.getStatusSummary()
   }
 
+
+  /** Require a separately recorded review. The requirement persists across claims. */
+  async requireReview(taskId: number, reason: string): Promise<void> {
+    if (!reason.trim()) throw new Error('Review reason must not be empty')
+    await this.driver.transaction(async tx => {
+      await tx.exec('UPDATE tasks SET updated_at = updated_at WHERE id = ?', [taskId])
+      const task = await new TaskRepository(tx).getById(taskId)
+      if (!task || task.archived_at || task.status !== 'in_progress' || !['normal', 'repair'].includes(task.execution_mode))
+        throw new Error('A review can only be required for an active task in normal or repair mode')
+      const actions = new ActionRepository(tx)
+      const now = new Date().toISOString()
+      const id = await actions.create(taskId, 'custom:review-policy', now)
+      await actions.addSection(id, 'review_requirement', reason, now)
+      await actions.complete(id, 'Independent review required', now)
+    })
+  }
+
+  /** Record the decision against the current claim and latest implementation action. */
+  async recordReviewVerdict(actionId: number, verdict: 'approved' | 'blocked', evidence: string): Promise<void> {
+    if (!evidence.trim()) throw new Error('Review evidence must not be empty')
+    await this.driver.transaction(async tx => {
+      const actions = new ActionRepository(tx)
+      const action = await actions.getById(actionId)
+      if (!action || action.agent !== 'reviewer' || action.status !== 'in_progress')
+        throw new Error('An active reviewer action is required')
+      await tx.exec('UPDATE tasks SET updated_at = updated_at WHERE id = ?', [action.task_id])
+      const task = await new TaskRepository(tx).getById(action.task_id)
+      if (!task || task.status !== 'in_progress' || !['normal', 'repair'].includes(task.execution_mode))
+        throw new Error('Review verdict requires an active task in normal or repair mode')
+      if (!task.started_at || action.created_at < task.started_at)
+        throw new Error('Reviewer action must start during the current claim')
+      const implementations = (await actions.getForTask(task.id))
+        .filter(a => isImplementationAgent(a.agent))
+      const revision = Math.max(0, ...implementations.map(a => a.id))
+      if (implementations.some(a => a.status === 'in_progress') || revision >= action.id)
+        throw new Error('Implementation actions must finish before an independent review starts')
+      const sectionRevision = Math.max(0, ...(await actions.getReviewEvents(task.id))
+        .filter(event => isImplementationAgent(event.agent))
+        .map(event => event.id))
+      const content = JSON.stringify({ version: 1, verdict, evidence, claimGeneration: task.claim_generation, revision, sectionRevision })
+      await actions.addSection(actionId, 'review_verdict', content, new Date().toISOString())
+    })
+  }
+
+  /** A completed approved review must be from this claim and after current work. */
+  private async reviewSatisfied(tx: DBDriver, task: TaskRow): Promise<boolean> {
+    const actions = new ActionRepository(tx)
+    const all = await actions.getForTask(task.id)
+    let required = false
+    let requiredActionId = 0
+    let latest: { id: number; actionId: number; value: { verdict?: string; claimGeneration?: number; revision?: number; sectionRevision?: number } } | null = null
+    const events = await actions.getReviewEvents(task.id)
+    for (const event of events) {
+      if (event.agent === 'custom:review-policy' && event.section_type === 'review_requirement') {
+        required = true
+        requiredActionId = Math.max(requiredActionId, event.action_id)
+      }
+      if (event.agent === 'reviewer' && event.status === 'completed' && event.section_type === 'review_verdict') {
+        try {
+          const value = JSON.parse(event.content ?? '') as { verdict?: string; claimGeneration?: number; revision?: number; sectionRevision?: number }
+          if (!latest || event.id > latest.id) latest = { id: event.id, actionId: event.action_id, value }
+        } catch { /* malformed historical sections cannot approve work */ }
+      }
+    }
+    if (!required) return true
+    const implementations = all.filter(a => isImplementationAgent(a.agent))
+    const revision = Math.max(0, ...implementations.map(a => a.id))
+    const sectionRevision = Math.max(0, ...events
+      .filter(event => isImplementationAgent(event.agent))
+      .map(event => event.id))
+    return !implementations.some(a => a.status === 'in_progress') &&
+      !all.some(a => a.agent === 'reviewer' && a.status === 'in_progress') &&
+      !!latest && latest.value.verdict === 'approved' &&
+      latest.value.claimGeneration === task.claim_generation &&
+      latest.value.revision === revision && latest.value.sectionRevision === sectionRevision && latest.actionId > revision && latest.actionId > requiredActionId
+  }
+
   // ─── Actions (public facade — delegates to ActionRepository) ──────────────
 
   async startAction(taskId: number, agent: AgentName): Promise<ActionRow> {
     const now = new Date().toISOString()
     return this.driver.transaction(async (tx) => {
+      await tx.exec('UPDATE tasks SET updated_at = updated_at WHERE id = ?', [taskId])
       const tasks = new TaskRepository(tx)
       const task = await tasks.getById(taskId)
       if (!task || task.archived_at) throw new Error(`Task not found: ${taskId}`)
@@ -426,8 +512,18 @@ export class HarnessDB {
   }
 
   async writeSection(actionId: number, sectionType: string, content: string): Promise<void> {
-    const now = new Date().toISOString()
-    await this.actions.addSection(actionId, sectionType, content, now)
+    if (sectionType === 'review_verdict' || sectionType === 'review_requirement')
+      throw new Error('Review sections require their dedicated operations')
+    await this.driver.transaction(async tx => {
+      const actions = new ActionRepository(tx)
+      const action = await actions.getById(actionId)
+      if (!action) throw new Error(`Action not found: ${actionId}`)
+      await tx.exec('UPDATE tasks SET updated_at = updated_at WHERE id = ?', [action.task_id])
+      const task = await new TaskRepository(tx).getById(action.task_id)
+      if (!task || task.status === 'done' || (task.execution_mode === 'verifying' && (isImplementationAgent(action.agent))))
+        throw new Error('Cannot update implementation evidence while the task is verifying or done')
+      await actions.addSection(actionId, sectionType, content, new Date().toISOString())
+    })
   }
 
   async completeAction(actionId: number, summary: string): Promise<ActionRow> {

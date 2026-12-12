@@ -14,8 +14,6 @@ import {
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-import { openCodeV2PreferenceSchema } from '@/schema/opencode-v2'
-
 import { err, ok, type Result } from '../result'
 
 export const MANAGED_CONFIG_NAME = 'agent-harness-kit.config.local.json'
@@ -78,15 +76,6 @@ export function mergeManagedConfig(
     for (const key of ['categories', 'sounds'])
       if (object(base.notifications[key]) && object(patch.notifications[key]))
         notifications[key] = { ...base.notifications[key], ...patch.notifications[key] }
-  }
-  if (object(base.agentPreferences) && object(patch.agentPreferences)) {
-    next.agentPreferences = { ...base.agentPreferences, ...patch.agentPreferences }
-    for (const [provider, roles] of Object.entries(patch.agentPreferences))
-      if (object(roles) && object(base.agentPreferences[provider]))
-        (next.agentPreferences as Record<string, unknown>)[provider] = {
-          ...base.agentPreferences[provider],
-          ...roles,
-        }
   }
   return next
 }
@@ -186,7 +175,6 @@ export async function updateManagedConfig(
 }
 const MANAGED_FIELDS = [
   'provider',
-  'agentPreferences',
   'notifications',
   'storage',
   'database',
@@ -211,32 +199,6 @@ function validateManagedPatch(
     const result = validateNotificationPatch(patch.notifications, 'project')
     if (!result.ok) return result
     patch = { ...patch, notifications: result.value }
-  }
-  if (patch.agentPreferences !== undefined) {
-    if (!object(patch.agentPreferences))
-      return err({ code: 'invalid_settings', message: 'agentPreferences must be an object.' })
-    for (const [provider, roles] of Object.entries(patch.agentPreferences)) {
-      if (
-        !['claude-code', 'codex-cli', 'cursor', 'opencode', 'opencode-v2', 'grok-cli'].includes(provider) ||
-        !object(roles)
-      )
-        return err({ code: 'invalid_settings', message: 'Invalid preference provider.' })
-      for (const [role, preference] of Object.entries(roles))
-        if (
-          !['lead', 'explorer', 'consultant', 'builder', 'reviewer'].includes(role) ||
-          !object(preference) ||
-          typeof preference.model !== 'string' ||
-          !preference.model.trim() ||
-          preference.model.length > 256 ||
-          (provider === 'opencode-v2' && !openCodeV2PreferenceSchema.safeParse(preference).success) ||
-          (preference.reasoningEffort !== undefined &&
-            typeof preference.reasoningEffort !== 'string')
-        )
-          return err({
-            code: 'invalid_settings',
-            message: `Invalid preference ${provider}.${role}.`,
-          })
-    }
   }
   return ok(patch)
 }

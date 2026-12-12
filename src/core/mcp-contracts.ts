@@ -52,6 +52,11 @@ export const sdkInputContracts: Record<
   TOOLS.map((tool) => {
     const standard = inputContracts[tool.name]['~standard']
     const publishedInput = z.toJSONSchema(tool.inputSchema, { io: 'input' })
+    // Reject retired options from older clients without advertising them as usable inputs.
+    for (const [key, field] of Object.entries(tool.inputSchema.shape)) {
+      if (field instanceof z.ZodOptional && field.unwrap() instanceof z.ZodNever)
+        delete publishedInput.properties?.[key]
+    }
     return [
       tool.name,
       {

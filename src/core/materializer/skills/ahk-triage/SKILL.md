@@ -12,15 +12,11 @@ The issue: $ARGUMENTS
 ## Rules
 - NO MCP calls — no tasks.*, no actions.*
 - Run health.sh ONLY if the issue explicitly involves the build or test suite — not as a routine step
-- NO builder, NO reviewer
 - Create files ONLY if user explicitly asked to save the report
 
 ## Process
 
-1. Invoke **Explorer** as a subagent:
-   > "Read-only diagnostic investigation — no MCP harness. Issue reported: `$ARGUMENTS`. Investigate: which files are likely involved, what code paths produce this behavior, what assumptions might be violated, what state or environment conditions could trigger this. Return a detailed diagnostic analysis."
-
-2. Synthesize Explorer's findings into the REQUIRED output format below. Do not skip or reorder sections.
+Trace the issue directly or use Explorer for broad investigation. Identify implicated files, failure paths, violated assumptions, triggers and competing explanations. Separate evidence from hypotheses and suggest a minimal reproduction.
 
 ## Required output format
 

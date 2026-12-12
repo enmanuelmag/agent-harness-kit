@@ -9,9 +9,11 @@ import {
   mergeClaudeSettingsJson,
   mergeClaudeSettingsLocalJson,
 } from './mcp-merge'
+import { legacyAgentFiles } from './native-agent-path'
 import { buildCapabilityHints } from './provider-research-capabilities'
 import {
   appendGitignore,
+  preflightLegacyRoles,
   reconcileGeneratedFiles,
   stampGenerated,
   writeAgentFiles,
@@ -19,10 +21,9 @@ import {
 } from './scaffold-utils'
 import { ensureNativeHealthScaffold } from './scaffold-utils'
 import {
-  agentBuilder,
   agentConsultant,
+  agentEngineer,
   agentExplorer,
-  agentLead,
   agentReviewer,
   agentsMd,
   claudeMd,
@@ -33,84 +34,21 @@ import type { BuildMaterializerOptions, BuildReport, Materializer } from './inde
 import type { AgentFileEntry } from './scaffold-utils'
 import type { HarnessConfig, Provider, ScaffoldOptions } from '@/types'
 
-/** The set of agent files this provider owns, with their generated content.
- *  Single definition shared by `scaffold()` and `build()` — the two used to
- *  duplicate this list, which is how `build()` kept overwriting user edits
- *  long after `scaffold()` had been fixed to preserve them.
- *
- *  `modelsByRole` is optional, collected via `promptClaudeAgentModels`
- *  (Claude Code only). It is populated by `scaffold()` (from `ahk init`'s
- *  per-role model prompt), and can also be threaded into `build()` via
- *  `BuildMaterializerOptions.claudeAgentModels` — which happens when
- *  `ahk build --force` re-runs the prompt, and always when `ahk models`
- *  calls this directly to regenerate just the 5 agent files. A plain
- *  `ahk build` (no `--force`) never collects models, so `build()`'s default
- *  call still passes no second argument here, and existing agent files are
- *  left untouched regardless (see `writeAgentFiles`'s user-ownership policy).
- *  Exported so `ahk models` (src/commands/models.ts) can build the entry
- *  list itself and hand it to `writeAgentFiles`. */
-export function claudeAgentFiles(
-  config: HarnessConfig,
-  modelsByRole?: ScaffoldOptions['claudeAgentModels'],
-  capabilityHints = ''
-): AgentFileEntry[] {
+/** User-owned agent files generated for this provider. */
+export function claudeAgentFiles(config: HarnessConfig, capabilityHints = ''): AgentFileEntry[] {
   const projectName = config.project.name
-  // Accept legacy string maps while configs/tests transition to native choices.
-  const choice = (role: keyof NonNullable<typeof modelsByRole>) => {
-    const value = modelsByRole?.[role]
-    return typeof value === 'string' ? { model: value } : value
-  }
   return [
-    {
-      relPath: '.claude/agents/lead.md',
-      content: translateFrontmatterForClaudeCode(
-        agentLead(
-          { projectName },
-          capabilityHints,
-          renderDelegationGuidance('claude-code', 'lead')
-        ),
-        'lead',
-        choice('lead')
-      ),
-    },
-    {
-      relPath: '.claude/agents/explorer.md',
-      content: translateFrontmatterForClaudeCode(
-        agentExplorer({ projectName }, capabilityHints),
-        'explorer',
-        choice('explorer')
-      ),
-    },
-    {
-      relPath: '.claude/agents/consultant.md',
-      content: translateFrontmatterForClaudeCode(
-        agentConsultant({ projectName }, capabilityHints),
-        'consultant',
-        choice('consultant')
-      ),
-    },
-    {
-      relPath: '.claude/agents/builder.md',
-      content: translateFrontmatterForClaudeCode(
-        agentBuilder({ projectName }, capabilityHints),
-        'builder',
-        choice('builder')
-      ),
-    },
-    {
-      relPath: '.claude/agents/reviewer.md',
-      content: translateFrontmatterForClaudeCode(
-        agentReviewer({ projectName }, capabilityHints),
-        'reviewer',
-        choice('reviewer')
-      ),
-    },
+    { relPath: '.claude/agents/engineer.md', content: translateFrontmatterForClaudeCode(agentEngineer({ projectName }, capabilityHints, renderDelegationGuidance('claude-code', 'engineer')), 'engineer') },
+    { relPath: '.claude/agents/explorer.md', content: translateFrontmatterForClaudeCode(agentExplorer({ projectName }, capabilityHints), 'explorer') },
+    { relPath: '.claude/agents/consultant.md', content: translateFrontmatterForClaudeCode(agentConsultant({ projectName }, capabilityHints), 'consultant') },
+    { relPath: '.claude/agents/reviewer.md', content: translateFrontmatterForClaudeCode(agentReviewer({ projectName }, capabilityHints), 'reviewer') },
   ]
 }
 
 export class ClaudeCodeMaterializer implements Materializer {
   async scaffold(config: HarnessConfig, opts: ScaffoldOptions): Promise<void> {
-    const { cwd, claudeAgentModels } = opts
+    const { cwd } = opts
+    preflightLegacyRoles(cwd, legacyAgentFiles('claude-code'))
     const capabilityHints = buildCapabilityHints('claude-code')
 
     // AGENTS.md and CLAUDE.md — fresh project, write unconditionally, but STAMP
@@ -123,7 +61,7 @@ export class ClaudeCodeMaterializer implements Materializer {
     ensureNativeHealthScaffold(cwd)
 
     // .claude/agents/ — user-owned: create when missing, never overwrite
-    writeAgentFiles(cwd, claudeAgentFiles(config, claudeAgentModels, capabilityHints))
+    writeAgentFiles(cwd, claudeAgentFiles(config, capabilityHints))
 
     // .mcp.json — MERGE, never overwrite whole file. Detect the project's
     // package manager fresh from cwd so the spawned command matches npm/pnpm/yarn.
@@ -133,7 +71,7 @@ export class ClaudeCodeMaterializer implements Materializer {
       cwd,
       detectPackageManager(cwd)
     )
-    // .claude/settings.json — set `agent: "lead"` (the official Claude Code default-agent field)
+    // .claude/settings.json — default to `agent: "engineer"` (the official Claude Code default-agent field)
     mergeClaudeSettingsJson(join(cwd, '.claude/settings.json'))
     // .claude/settings.local.json — merge MCP tool permissions
     mergeClaudeSettingsLocalJson(join(cwd, '.claude/settings.local.json'))
@@ -152,6 +90,7 @@ export class ClaudeCodeMaterializer implements Materializer {
     cwd: string,
     opts: BuildMaterializerOptions = {}
   ): Promise<BuildReport> {
+    preflightLegacyRoles(cwd, legacyAgentFiles('claude-code'), opts.force)
     const capabilityHints = buildCapabilityHints('claude-code')
 
     // AGENTS.md and CLAUDE.md are DERIVED FROM CONFIG. Reconcile against the
@@ -167,17 +106,13 @@ export class ClaudeCodeMaterializer implements Materializer {
       { force: opts.force, backupRoot: join(cwd, config.storage.dir, 'backups') }
     )
 
-    // Agent files are USER-OWNED. Without --force they are created when
-    // missing and never touched again; --force regenerates them, backing up
-    // the previous content first. `opts.claudeAgentModels` is only ever set
-    // when the caller (currently `ahk build --force`, see build.ts) collects
-    // fresh per-role models via `promptClaudeAgentModels` — a plain build
-    // never sets it, so this is `undefined` (no model line) exactly as before.
+    // Preserve user-owned agent files unless forced regeneration is requested.
     const agents = writeAgentFiles(
       cwd,
-      claudeAgentFiles(config, opts.claudeAgentModels, capabilityHints),
+      claudeAgentFiles(config, capabilityHints),
       {
         force: opts.force,
+        retire: legacyAgentFiles('claude-code'),
         backupRoot: join(cwd, config.storage.dir, 'backups'),
       }
     )

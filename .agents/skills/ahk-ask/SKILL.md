@@ -1,6 +1,6 @@
 ---
 name: ahk-ask
-description: Ask a question about this codebase — where is X, does Y exist, how does Z work. Read-only. No tasks created, no harness tracking.
+description: Answer a question about this codebase using read-only evidence.
 ---
 
 ## Provider Delegation Guidance
@@ -12,27 +12,6 @@ description: Ask a question about this codebase — where is X, does Y exist, ho
 - Inspect Progress: In the interactive CLI, use /agent to inspect delegated threads when needed.
 
 
-You are in **lightweight ask mode**.
+Answer $ARGUMENTS. If the question is missing, ask for it. Inspect only the relevant code and tests. Use ahk-explore for a deeper trace or delegate a bounded investigation to Explorer when useful. A direct answer can use the current session.
 
-> If `$ARGUMENTS` is empty, ask the user what they want to know before doing anything else.
-
-The user's question: $ARGUMENTS
-
-## Rules
-- NO MCP calls — no tasks.*, no actions.*
-- NO health.sh
-- NO builder, NO reviewer
-- Create files ONLY if user explicitly asked to save the output
-
-## Process
-
-1. Invoke **Explorer** as a subagent with this exact instruction:
-   > "Read-only codebase question — no MCP harness, no task creation. Map only what is needed to answer: `$ARGUMENTS`. Return: which files are relevant, what the code does, any patterns or constraints the user should know."
-
-2. Synthesize Explorer's findings into a direct, concise answer for the user.
-   Do not relay the raw output — distill it.
-
-## Output
-- Concise answer to the user's question
-- Relevant file paths and code references
-- Important caveats or related constraints
+Do not create a task, write actions, run project health or modify files. Return a concise answer with relevant paths, observed behavior and evidence limits.

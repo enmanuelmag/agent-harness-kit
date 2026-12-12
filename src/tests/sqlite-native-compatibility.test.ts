@@ -34,12 +34,15 @@ test('native adapter preserves a v12 file through schema checks, writes, transac
         sqlite: await driver.queryOne('SELECT sqlite_version() AS version'),
       })
     )
-    const originalSchema = await driver.query('SELECT name, sql FROM sqlite_master ORDER BY name')
+    const originalSchema = await driver.query<{ name: string; sql: string }>('SELECT name, sql FROM sqlite_master ORDER BY name')
+    const expectedSchema = originalSchema.map(row => row.name === 'actions'
+      ? { ...row, sql: row.sql.replace('CREATE TABLE actions', 'CREATE TABLE "actions"').replace("'lead','explorer'", "'lead','engineer','explorer'") }
+      : row)
     await driver.ensureSchema()
     await driver.ensureSchema()
     assert.deepEqual(
       await driver.query('SELECT name, sql FROM sqlite_master ORDER BY name'),
-      originalSchema
+      expectedSchema
     )
     const originalRows = await driver.query(`
       SELECT t.id AS taskId, t.title, a.id AS actionId, s.id AS sectionId, s.content,

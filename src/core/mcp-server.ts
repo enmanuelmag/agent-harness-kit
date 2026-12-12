@@ -3,6 +3,8 @@ import { join, resolve } from 'node:path'
 import { type CallToolResult, McpServer } from '@modelcontextprotocol/server'
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 
+import { ACTIVE_ROLES, HISTORY_ROLES as RECIPIENTS } from '@/core/roles'
+
 import { findConfigFile, loadConfig } from './config'
 import { type HarnessDB, openDB } from './db'
 import { getDoctorStatus } from './doctor'
@@ -413,9 +415,21 @@ async function execute(
       return ok(JSON.stringify({ unlinked: true }))
     case 'specs.validate':
       return ok(JSON.stringify({ valid: specs.validate().length === 0, errors: specs.validate() }))
+    case 'tasks.review.require': {
+      await db.requireReview(num(args, 'taskId'), str(args, 'reason'))
+      return ok(JSON.stringify({ recorded: true }))
+    }
+    case 'actions.review.verdict': {
+      const verdict = str(args, 'verdict')
+      if (verdict !== 'approved' && verdict !== 'blocked') throw new Error('Invalid review verdict')
+      await db.recordReviewVerdict(num(args, 'actionId'), verdict, str(args, 'evidence'))
+      return ok(JSON.stringify({ recorded: true }))
+    }
     case 'actions.start': {
       const taskId = num(args, 'taskId')
       const agent = str(args, 'agent') as AgentName
+      if (!ACTIVE_ROLES.some(role => role === agent) && !agent.startsWith('custom:'))
+        throw new Error('agent must be an active role or custom:<name>')
       await db.assertActionCanStart(taskId, agent)
       const action = await db.startAction(taskId, agent)
       return ok(JSON.stringify({ actionId: action.id }))
@@ -424,8 +438,8 @@ async function execute(
     case 'actions.write': {
       const actionId = num(args, 'actionId')
       const sectionType = str(args, 'sectionType')
-      if (sectionType === 'handoff')
-        throw new Error('handoff sections must be written with actions.handoff.write')
+      if (['handoff', 'review_verdict', 'review_requirement'].includes(sectionType))
+        throw new Error('Reserved sections must be written with their dedicated tools')
       const content = str(args, 'content')
       await db.writeSection(actionId, sectionType, content)
       return ok(JSON.stringify({ recorded: true }))
@@ -548,6 +562,8 @@ async function execute(
     case 'actions.handoff.write': {
       const actionId = num(args, 'actionId')
       const recipient = recipientRole(args['recipient'])
+      if (recipient === 'lead' || recipient === 'builder')
+        throw new Error('handoff recipient must be an active role')
       const handoff = handoffFromArgs(args)
       const serialized = JSON.stringify({ version: 1, recipient, handoff })
       if (Buffer.byteLength(serialized, 'utf8') > 12_000)
@@ -558,7 +574,7 @@ async function execute(
 
     case 'actions.handoff.get': {
       const taskId = num(args, 'taskId')
-      const recipient = recipientRole(args['recipient'] ?? 'builder')
+      const recipient = recipientRole(args['recipient'] ?? 'engineer')
       for (const candidate of await db.getCompletedHandoffSections(taskId)) {
         const decoded = decodeHandoff(candidate.content)
         if (decoded?.recipient !== recipient) continue
@@ -607,6 +623,8 @@ async function execute(
     case 'tasks.claim': {
       const id = num(args, 'id')
       const agent = str(args, 'agent')
+      if (agent === 'lead' || agent === 'builder')
+        throw new Error('This role was retired in AHK 4. Claim implementation tasks as engineer.')
       const task = await db.claimTask(id, agent)
       if (!task) {
         return ok(JSON.stringify({ error: 'task_already_claimed', taskId: id }))
@@ -970,7 +988,6 @@ function ok(text: string, isError = false): CallToolResult {
   return { content: [{ type: 'text' as const, text }], isError }
 }
 
-const RECIPIENTS = ['lead', 'explorer', 'consultant', 'builder', 'reviewer'] as const
 type HandoffRecipient = (typeof RECIPIENTS)[number]
 interface Handoff {
   goal: string
@@ -1018,7 +1035,7 @@ function optionalAgent(args: Record<string, unknown>, key: string): AgentName | 
   const value = optionalStr(args, key)
   if (value === undefined) return undefined
   if (
-    !['lead', 'explorer', 'consultant', 'builder', 'reviewer'].includes(value) &&
+    !RECIPIENTS.some(role => role === value) &&
     !value.startsWith('custom:')
   )
     throw new Error('agent must be a known role or custom:<name>')

@@ -4,14 +4,12 @@ import pc from 'picocolors'
 import { findConfigFile } from '@/core/config'
 import { getDefaultHealthScriptPath } from '@/core/health-check'
 import { MaintenanceService } from '@/core/maintenance/operations'
+import { nativeAgentFilename } from '@/core/materializer/native-agent-path'
+import { ACTIVE_ROLES } from '@/core/roles'
 import { initDescriptionSchema, initDocsSchema, initNameSchema } from '@/schema/init'
 import { taskDescriptionSchema, taskTitleSchema } from '@/schema/task'
 import { cliFormWithRetry } from '@/utils/form'
 
-import { defaultOpenCodeV2AgentModels, mergePreferences, toPreferences } from './agent-preferences'
-import { promptClaudeAgentModels } from './claude-model-prompt'
-import { promptCodexAgentModels } from './codex-model-prompt'
-import { promptCursorAgentModels } from './cursor-model-prompt'
 import {
   detectConfigExtension,
   drawBox,
@@ -153,43 +151,6 @@ export async function runInit(cwd: string, flags: InitOptions): Promise<void> {
     provider = val satisfies Provider
   }
 
-  // Claude Code only: prompt once per generated role (lead, explorer,
-  // consultant, builder, reviewer) for a model preference, defaulting to
-  // 'inherit' (no override). The choice is written straight into that role's
-  // generated `.claude/agents/<role>.md` frontmatter at scaffold time — never
-  // into config (the old `config.agents.<role>.model` mechanism stays
-  // removed). OpenCode is unaffected — it has no closed model enum to prompt
-  // against.
-  //
-  // The prompt loop itself lives in `promptClaudeAgentModels` (shared with
-  // `ahk models` and `ahk build --force`, which also re-run it to update an
-  // existing project's agent files — see claude-code.ts).
-  const claudeAgentModels = await promptClaudeAgentModels(provider)
-
-  // Codex CLI only: prompt once per generated role for a model AND a
-  // reasoning-effort preference. Each choice is written into its generated
-  // `.codex/agents/<role>.toml`; the explicit lead selection is also used as
-  // the project default in `.codex/config.toml`. OpenCode and Grok Build are
-  // unaffected — same rationale as above.
-  //
-  // The prompt loop itself lives in `promptCodexAgentModels`
-  // (codex-model-prompt.ts), mirroring `promptClaudeAgentModels`'s shape and
-  // cancel-handling.
-  const codexAgentModels = await promptCodexAgentModels(provider)
-  const cursorAgentModels = await promptCursorAgentModels(provider)
-  // OpenCode V2 starts with inheritance; only `ahk models` asks for overrides.
-  const opencodeV2AgentModels = defaultOpenCodeV2AgentModels(provider)
-  const agentPreferences = mergePreferences(toPreferences(provider, opencodeV2AgentModels), mergePreferences(
-    {},
-    mergePreferences(
-      toPreferences(provider, claudeAgentModels),
-      mergePreferences(
-        toPreferences(provider, codexAgentModels),
-        toPreferences(provider, cursorAgentModels)
-      )
-    )
-  ))
-
   // ─── Docs path ────────────────────────────────────────────────────────────
   let docsPath: string
   if (flags.docs) {
@@ -277,7 +238,7 @@ export async function runInit(cwd: string, flags: InitOptions): Promise<void> {
     try {
       const outcome = await service.execute('init', {
         name, description, provider, docs: docsPath, storageScope,
-        choices: agentPreferences[provider], configFormat: configExt,
+        configFormat: configExt,
         notifications, notificationScope: flags.notificationScope ?? 'project',
         installHooks: notificationHooks, firstTask,
       })
@@ -314,10 +275,8 @@ export async function runInit(cwd: string, flags: InitOptions): Promise<void> {
     )
   )
   console.log(pc.green('✓ .harness/storage-state.json'))
-  console.log(pc.green(`✓ ${agentsDir}lead.md`))
-  console.log(pc.green(`✓ ${agentsDir}explorer.md`))
-  console.log(pc.green(`✓ ${agentsDir}builder.md`))
-  console.log(pc.green(`✓ ${agentsDir}reviewer.md`))
+  for (const role of ACTIVE_ROLES)
+    console.log(pc.green(`✓ ${agentsDir}${nativeAgentFilename(provider, role)}`))
   console.log(pc.green(`✓ ${mcpFile}`))
   console.log(pc.green('✓ .gitignore entries added'))
 

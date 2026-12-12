@@ -1,7 +1,6 @@
-import type { OpenCodeV2AgentModelChoice } from './schema/opencode-v2'
-export type { OpenCodeV2AgentModelChoice } from './schema/opencode-v2'
 import type { DatabaseDiagnosticsConfig } from './core/database-diagnostics'
 import type { NotificationConfig } from './core/notifications/types'
+import type { ActiveRole } from './core/roles'
 
 // ─── Provider ─────────────────────────────────────────────────────────────────
 
@@ -119,22 +118,6 @@ export interface ToolsConfig {
   scripts: { enabled: boolean; outputDir: string }
 }
 
-/** A deliberately explicit per-role override. `inherit` means that this role
- * has no native override; it is not the same as an absent preference. */
-export interface AgentModelPreference {
-  model: string
-  reasoningEffort?: string
-}
-
-export type AgentModelPreferences = Partial<
-  Record<
-    Provider,
-    Partial<
-      Record<'lead' | 'explorer' | 'consultant' | 'builder' | 'reviewer', AgentModelPreference>
-    >
-  >
->
-
 export interface HarnessConfig {
   project: ProjectConfig
   provider: Provider
@@ -144,8 +127,6 @@ export interface HarnessConfig {
   database: DatabaseConfig
   health: HealthConfig
   tools: ToolsConfig
-  /** Remembered selector choices, used by `ahk sync --force --keep-models`. */
-  agentPreferences?: AgentModelPreferences
 }
 
 // ─── SQLite row types ─────────────────────────────────────────────────────────
@@ -211,7 +192,7 @@ export interface TaskAcceptanceRow {
 }
 
 export type AgentName =
-  'lead' | 'explorer' | 'consultant' | 'builder' | 'reviewer' | `custom:${string}`
+  ActiveRole | 'lead' | 'builder' | `custom:${string}`
 
 export type ActionStatus = 'in_progress' | 'completed' | 'blocked'
 
@@ -247,73 +228,11 @@ export interface McpToolResult {
 
 // ─── Materializer interface ───────────────────────────────────────────────────
 
-/** Codex returns the supported effort names for each available model at
- * runtime. Keep this open so a newly supported effort can be persisted
- * verbatim instead of being rejected by a stale compile-time catalog. */
-export type CodexReasoningEffort = string
-
-/** Claude Code exposes model and effort as independent frontmatter scalars.
- * A model may be inherited while an explicit effort is still selected. */
-export interface ClaudeAgentModelChoice {
-  model?: string
-  effort?: string
-}
-
-/** A single role's Codex CLI model + reasoning-effort choice, collected by
- *  `ahk init`'s Codex-conditional prompt (`promptCodexAgentModels`) and
- *  written into that role's generated `.codex/agents/<role>.toml`.
- *
- *  `model` and `effort` are plain strings because the live App Server catalog
- *  is the source of truth and both values are persisted exactly as selected. */
-export interface CodexAgentModelChoice {
-  model?: string
-  effort?: CodexReasoningEffort
-}
-
-/** Cursor keeps model options in its single `model` frontmatter scalar. `auto`
- * and every discovered model ID must be written literally; `inherit` omits the
- * scalar altogether. */
-export interface CursorAgentModelChoice {
-  model?: string
-}
-
 export interface ScaffoldOptions {
-  opencodeV2AgentModels?: Partial<Record<'lead' | 'explorer' | 'consultant' | 'builder' | 'reviewer', OpenCodeV2AgentModelChoice>>
   cwd: string
   firstTask?: {
     title: string
     description: string
     acceptance: string[]
   }
-  /** Claude Code only: per-role model choice collected by `ahk init`'s
-   *  provider-conditional prompt, keyed by the materializer's `AgentName`
-   *  (lead/explorer/consultant/builder/reviewer). Consumed exclusively by
-   *  `ClaudeCodeMaterializer.scaffold()` to inject a `model:` frontmatter line
-   *  into each role's generated `.claude/agents/<role>.md` at scaffold time —
-   *  never persisted to config. Optional and provider-specific-in-practice,
-   *  but declared on the shared `ScaffoldOptions` type since `Materializer`
-   *  exposes one `scaffold(config, opts)` signature across all providers;
-   *  OpenCode's and Codex CLI's materializers simply never read this field. */
-  claudeAgentModels?: Partial<
-    Record<
-      'lead' | 'explorer' | 'consultant' | 'builder' | 'reviewer',
-      ClaudeAgentModelChoice | string
-    >
-  >
-  /** Codex CLI only: per-role model + reasoning-effort choice collected by
-   *  `ahk init`'s provider-conditional prompt (`promptCodexAgentModels`).
-   *  Consumed exclusively by `CodexCliMaterializer.scaffold()` to inject
-   *  `model = "..."` / `model_reasoning_effort = "..."` lines into each
-   *  role's generated `.codex/agents/<role>.toml` at scaffold time. The lead
-   *  choice also becomes the selected project default in `.codex/config.toml`;
-   *  other roles never affect that top-level default. Mirrors
-   *  `claudeAgentModels` above; Claude Code's and OpenCode's materializers
-   *  simply never read this field, exactly as claude-code.ts's materializer
-   *  never reads `claudeAgentModels`'s Codex counterpart. */
-  codexAgentModels?: Partial<
-    Record<'lead' | 'explorer' | 'consultant' | 'builder' | 'reviewer', CodexAgentModelChoice>
-  >
-  cursorAgentModels?: Partial<
-    Record<'lead' | 'explorer' | 'consultant' | 'builder' | 'reviewer', CursorAgentModelChoice>
-  >
 }

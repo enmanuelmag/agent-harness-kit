@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS actions (
   id           SERIAL  PRIMARY KEY,
   task_id      INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
   agent        TEXT    NOT NULL
-               CHECK(agent IN ('lead','explorer','consultant','builder','reviewer') OR agent LIKE 'custom:%'),
+               CHECK(agent IN ('lead','engineer','explorer','consultant','builder','reviewer') OR agent LIKE 'custom:%'),
   status       TEXT    NOT NULL DEFAULT 'in_progress'
                CHECK(status IN ('in_progress','completed','blocked')),
   created_at   TEXT    NOT NULL,
@@ -152,6 +152,22 @@ export class PostgresDriver implements DBDriver {
     // preserving all existing rows. Idempotent — no-op once already migrated.
     await migrateActionsToIntegerIds(this, 'postgres', SCHEMA)
     await removeTraceabilityTables(this, 'postgres')
+    // Only widen the constraint shipped by AHK. Keep independent user checks intact.
+    const [constraint] = await this.sql.unsafe<{ definition: string }[]>(`
+      SELECT pg_get_constraintdef(oid) AS definition
+      FROM pg_constraint WHERE conrelid = 'actions'::regclass
+        AND contype = 'c' AND conname = 'actions_agent_check'
+    `)
+    if (!constraint || constraint.definition.includes("'engineer'")) return
+    const values = constraint.definition.match(/'[^']*'/g)
+    if (values?.join(',') !== "'lead','explorer','consultant','builder','reviewer','custom:%'")
+      throw new Error('Review the customized actions_agent_check before upgrading to Engineer.')
+    await this.sql.begin(async tx => {
+      await tx.unsafe(`ALTER TABLE actions DROP CONSTRAINT actions_agent_check,
+        ADD CONSTRAINT actions_agent_check CHECK (
+          agent IN ('lead','engineer','explorer','consultant','builder','reviewer') OR agent LIKE 'custom:%'
+        )`)
+    })
   }
 
   async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
