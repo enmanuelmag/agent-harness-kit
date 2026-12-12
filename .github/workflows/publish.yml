@@ -65,7 +65,7 @@ jobs:
           FLAGS=(--latest)
           if [[ "$PRERELEASE" == true ]]; then
             FLAGS=(--prerelease --latest=false)
-          elif [[ "$CHANNEL" == v2 ]]; then
+          elif [[ "$CHANNEL" == v2 || "$CHANNEL" == v3 ]]; then
             FLAGS=(--latest=false)
           fi
           gh release create "$TAG" --title "$TAG" --generate-notes "${FLAGS[@]}"

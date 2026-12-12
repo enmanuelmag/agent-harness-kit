@@ -103,22 +103,24 @@ test('prepared RC publishes to rc and marks GitHub prerelease with forced color,
   }
 })
 
-test('stable v2 release uses its maintenance channel and creates its new immutable tag', () => {
-  const f = fixture('2.36.2', 'release/v2')
-  try {
-    const result = f.run('--skip-tests')
-    assert.equal(result.status, 0, result.stderr || result.stdout)
-    assert.match(f.log(), /npm publish fixture.tgz --access public --tag v2/)
-    assert.doesNotMatch(f.log(), /--prerelease/)
-    assert.match(f.log(), /--latest=false/)
-    assert.equal(f.git('rev-parse', 'v2.36.2^{}'), f.git('rev-parse', 'HEAD'))
-  } finally {
-    f.cleanup()
-  }
-})
+for (const [version, channel] of [['2.36.2', 'v2'], ['3.7.0', 'v3']]) {
+  test(`stable ${channel} stays on its maintenance channel with an immutable tag`, () => {
+    const f = fixture(version, `release/${channel}`)
+    try {
+      const result = f.run('--skip-tests')
+      assert.equal(result.status, 0, result.stderr || result.stdout)
+      assert.ok(f.log().includes(`npm publish fixture.tgz --access public --tag ${channel}`))
+      assert.doesNotMatch(f.log(), /--prerelease/)
+      assert.match(f.log(), /--latest=false/)
+      assert.equal(f.git('rev-parse', `v${version}^{}`), f.git('rev-parse', 'HEAD'))
+    } finally {
+      f.cleanup()
+    }
+  })
+}
 
-test('stable v3 dry-run targets latest from main without requiring an existing tag', () => {
-  const f = fixture('3.0.0', 'main')
+test('stable v4 dry-run targets latest from main without requiring an existing tag', () => {
+  const f = fixture('4.0.0', 'main')
   try {
     const result = f.run('--dry-run', '--skip-tests')
     assert.equal(result.status, 0, result.stderr || result.stdout)
@@ -146,6 +148,9 @@ test('divergent existing tag and branch/version mismatches stop before publishin
   for (const [version, branch] of [
     ['3.0.0-rc.1', 'release/v2'],
     ['2.36.2', 'release/v3'],
+    ['3.7.0', 'release/v4'],
+    ['3.7.0', 'main'],
+    ['4.0.0', 'release/v3'],
     ['2.36.2', 'main'],
   ]) {
     const f = fixture(version, branch)
@@ -160,8 +165,8 @@ test('divergent existing tag and branch/version mismatches stop before publishin
 })
 
 test('metadata booleans and GitHub output remain plain machine text with forced color', () => {
-  for (const version of ['3.0.0-rc.1', '3.0.0']) {
-    const f = fixture(version, 'release/v3', { FORCE_COLOR: '1' })
+  for (const version of ['4.0.0-rc.1', '4.0.0']) {
+    const f = fixture(version, 'release/v4', { FORCE_COLOR: '1' })
     try {
       const prerelease = version.includes('-rc.')
       for (const [field, expected] of [

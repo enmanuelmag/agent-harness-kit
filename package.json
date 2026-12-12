@@ -1,7 +1,7 @@
 {
   "name": "@cardor/agent-harness-kit",
-  "version": "3.7.0",
-  "description": "CLI scaffolding for multi-agent harness systems",
+  "version": "4.0.0",
+  "description": "Project harness for coding agents with adaptive delegation and verified task completion",
   "repository": {
     "type": "git",
     "url": "https://github.com/enmanuelmag/agent-harness-kit.git"

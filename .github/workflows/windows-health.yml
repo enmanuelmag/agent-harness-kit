@@ -2,7 +2,7 @@ name: Windows native health
 
 on:
   push:
-    branches: [release/v3]
+    branches: [release/v3, release/v4]
     paths:
       - '.github/workflows/windows-health.yml'
       - 'src/core/**'
@@ -13,7 +13,7 @@ on:
       - 'pnpm-workspace.yaml'
       - 'tsconfig.json'
   pull_request:
-    branches: [main, release/v3]
+    branches: [main, release/v3, release/v4]
     paths:
       - '.github/workflows/windows-health.yml'
       - 'src/core/**'

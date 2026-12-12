@@ -10,15 +10,17 @@ export function releaseMetadata(version, branch) {
   const prerelease = match[4] !== undefined
   if (branch === 'release/v2') {
     if (major !== 2 || prerelease) throw new Error('release/v2 requires a stable 2.x version')
-  } else if (branch === 'main' || branch === 'release/v3') {
+  } else if (branch === 'main' || branch === 'release/v4') {
+    if (major !== 4) throw new Error(`${branch} requires a 4.x version`)
+  } else if (branch === 'release/v3') {
     if (major !== 3) throw new Error(`${branch} requires a 3.x version`)
   } else {
-    throw new Error(`Releases require main, release/v2 or release/v3; received ${branch}`)
+    throw new Error(`Releases require main, release/v2, release/v3 or release/v4; received ${branch}`)
   }
   return {
     version,
     tag: `v${version}`,
-    channel: prerelease ? 'rc' : branch === 'release/v2' ? 'v2' : 'latest',
+    channel: prerelease ? 'rc' : major < 4 ? `v${major}` : 'latest',
     prerelease,
   }
 }

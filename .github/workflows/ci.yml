@@ -6,6 +6,7 @@ on:
       - main
       - release/v2
       - release/v3
+      - release/v4
 
 jobs:
   ci:

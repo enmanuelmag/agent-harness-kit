@@ -147,7 +147,7 @@ else
   RELEASE_FLAGS=(--latest)
   if [[ "$PRERELEASE" == true ]]; then
     RELEASE_FLAGS=(--prerelease --latest=false)
-  elif [[ "$CHANNEL" == v2 ]]; then
+  elif [[ "$CHANNEL" == v2 || "$CHANNEL" == v3 ]]; then
     RELEASE_FLAGS=(--latest=false)
   fi
   gh release create "$TAG" \

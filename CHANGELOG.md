@@ -1,6 +1,11 @@
 # Changelog
 
-User-facing v3 changes relative to the Git tag `v2.36.2`, grouped by their repository comparison ranges.
+## 4.0.0 (unreleased)
+
+- Engineer owns implementation and delegates investigations, design questions and independent reviews when needed. High-risk changes require independent review.
+- Use the provider's native model and reasoning settings. AHK no longer prompts for them, manages catalogs or offers model configuration commands and MCP tools.
+- Review existing agent customizations before upgrading. See the [v3 migration guide](README.md#upgrade-from-v3) for backups and recovery.
+- New exploration, implementation and verification skills support direct execution. Existing task history retains its original role names.
 
 ## [3.7.0] — prepared, unpublished
 
