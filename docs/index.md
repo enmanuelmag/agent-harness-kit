@@ -4,7 +4,7 @@ This index points to the maintained entry points; it does not duplicate the prod
 
 ## Start here
 
-1. Read the [repository README](../README.md) for common workflows, diagrams, and the quick start.
+1. Read the [repository README](../README.md) for common workflows, the upgrade guide and the quick start.
 2. Use the bundled [`ahk-docs`](../src/core/materializer/skills/ahk-docs/SKILL.md) skill for offline product help.
 3. Choose the focused resource you need:
    - [Workflow and specification routing](../src/core/materializer/skills/ahk-docs/resources/workflows.md)

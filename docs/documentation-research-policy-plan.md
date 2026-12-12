@@ -1,5 +1,7 @@
 # Documentation research policy plan
 
+> Historical design plan for v3. In v4 Engineer owns both planning and implementation. Explorer and Consultant assist on demand. Reviewer provides independent assessment where required. See the [current workflows](../src/core/materializer/skills/ahk-docs/resources/workflows.md).
+
 ## Objective
 
 Make lead and consultant ground library, framework, SDK, API, CLI, cloud-service, and provider recommendations in current documentation and the project's installed dependency versions.

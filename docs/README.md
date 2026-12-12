@@ -1,6 +1,6 @@
 # Documentation navigation
 
-Start with the repository [README](../README.md) for the use-case-first workflow and quick start.
+Start with the repository [README](../README.md) for the v4 quick start, adaptive delegation and migration guide.
 
 The complete operational guide is intentionally maintained once: the bundled [`ahk-docs`](../src/core/materializer/skills/ahk-docs/SKILL.md) skill and its offline resources. Ask `ahk-docs` after installation, or read the source resources directly:
 

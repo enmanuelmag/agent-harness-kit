@@ -1,5 +1,7 @@
 # Provider delegation guidance plan
 
+> Historical design plan for v3. In v4 Engineer owns both planning and implementation. Explorer and Consultant assist on demand. Reviewer provides independent assessment where required. See the [current workflows](../src/core/materializer/skills/ahk-docs/resources/workflows.md).
+
 ## Objective
 
 Keep one behavioral contract for the five Harness roles while translating the mechanics of agent delegation for Claude Code, OpenCode, Codex CLI, and Grok Build.

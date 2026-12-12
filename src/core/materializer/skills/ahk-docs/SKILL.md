@@ -15,7 +15,7 @@ Answer product and operating questions about Agent Harness Kit using the install
 ## Route the question
 
 - Read [workflows](resources/workflows.md) for choosing a skill, use cases, specifications, and implementation.
-- Read [setup and providers](resources/setup-and-providers.md) for installation, initialization, provider files, model preferences, and storage.
+- Read [setup and providers](resources/setup-and-providers.md) for installation, initialization, provider files, native session settings, and storage.
 - Read [MCP and lifecycle](resources/mcp-and-lifecycle.md) for tasks, actions, handoffs, health gates, and repair.
 - Read [local sound notifications](resources/notifications.md) for optional audio, provider hooks, deduplication, global ledger and delivery limits.
 - Read [maintenance](resources/maintenance.md) for build, sync, doctor, updates, and skill migrations.
