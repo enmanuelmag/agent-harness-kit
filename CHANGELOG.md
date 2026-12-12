@@ -1,6 +1,21 @@
 # Changelog
 
-## 4.0.0 (unreleased)
+## 4.1.0
+
+### Added
+
+- Inspect local tools with `ahk detect`, compare provider capabilities and preview migrations. Use `ahk init --adopt` to add AHK to an existing project.
+- Configure multiple providers and run `ahk sync` once. All selected clients share task history and project storage.
+- Preview and merge generated updates with `ahk upgrade`, inspect consistency with `ahk check` and recover a previous generation with `ahk rollback`.
+- Define optional architecture rules requiring native health evidence or an independent review before closing tasks.
+- Inspect providers, agents, skills, MCP servers, rule evidence and backups in the dashboard's Environment view.
+
+### Upgrade notes
+
+- Existing single-provider configurations remain supported. Run `ahk upgrade --dry-run` before applying changes. Keep local backups and generation records private.
+- See the [environment guide](README.md#inspect-an-existing-project) for adoption, recovery and CI examples.
+
+## 4.0.0
 
 - Engineer owns implementation and delegates investigations, design questions and independent reviews when needed. High-risk changes require independent review.
 - Use the provider's native model and reasoning settings. AHK no longer prompts for them, manages catalogs or offers model configuration commands and MCP tools.

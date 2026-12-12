@@ -9,12 +9,12 @@ Agent Harness Kit (AHK) gives coding agents a project guide, reusable skills and
 
 ## Start a project
 
-This branch targets **4.0.0**. Check the installed version before following this guide. Until the release is published, use the [local build](#develop-locally) to try v4. The npm badge shows the published version.
+This branch targets **4.1.0**. Check the installed version before following this guide. Until the release is published, use the [local build](#develop-locally) to try the new commands. The npm badge shows the published version.
 
 Use Node.js 22.14 or newer in the 22.x line, or 23.6 and later. SQLite uses a native module that may require a local build toolchain. After publication, install the CLI and run it from your project root.
 
 ```sh
-npm install -g @cardor/agent-harness-kit@4.0.0
+npm install -g @cardor/agent-harness-kit@4.1.0
 ahk --version
 ahk init
 ```
@@ -111,6 +111,104 @@ A clear request can go directly to implementation when authorized. For design wo
 
 A manual `ahk health` or diagnostic `health.run` helps reproduce failures. Neither replaces the final check. On Windows, use the project's native batch script. On Unix-like systems, use the shell script. A passing setup check says nothing about application behavior.
 
+## Inspect an existing project
+
+These commands require AHK 4.1.0 or later. Run `ahk detect` first when you have not reviewed a project's configuration. It inventories local files without loading executable project settings. Check and migration previews load the project's AHK configuration, so use them only in trusted repositories.
+
+```sh
+ahk detect --json
+ahk capabilities --provider codex-cli
+ahk migrate provider --to cursor --dry-run --json
+ahk check --json
+```
+
+The capability matrix describes AHK defaults. Verify actual permissions in your client. A migration preview lists target guides, roles, configuration locations and manual checks. It does not apply changes. Review existing files before running a real migration.
+
+For CI, `ahk check` exits with **0** for a clean check or warnings only, **1** for inconsistencies and **2** for inspection errors. It checks guides, agents, packaged skills and the shape of the AHK MCP transport. It does not start servers. Detection recognizes TOML table headers. Review inline or dotted settings manually.
+
+Init, build, sync and provider migration track verified agent and guide hashes in `.harness/generation-state.json`. A file matching a previous generation but differing from the new template is outdated. Local changes and older files without a known baseline produce warnings. Keep this local inventory when updating. It contains no recovery copy. Back up personal instructions separately.
+
+### Adopt a project or add providers
+
+For an existing repository without an AHK configuration, inspect the inventory and preview adoption. Use an explicit selection when OpenCode is ambiguous. Review the paths, provider permissions and MCP approvals before applying.
+
+```sh
+ahk detect
+ahk init --adopt --dry-run
+ahk init --adopt --provider codex-cli,claude-code --dry-run
+ahk init --adopt --provider codex-cli,claude-code --yes
+```
+
+Adoption creates a JSON configuration, missing resources and the native starter health script. Replace the starter with your project checks. A second adoption leaves the configured project alone. If local storage survived a lost configuration, restore the original configuration and project ID before proceeding.
+
+For a configured project, add `"providers": ["codex-cli", "claude-code"]` to the configuration. Keep `provider` equal to the first entry or omit it in JSON. Run `ahk sync` once. The primary provider owns shared `AGENTS.md`. Each client uses its own roles and skills with the same project ID, storage, task history and specifications. A second client must respect an existing claim. Reload clients after changes. Removing a provider from the list leaves its native files in place. OpenCode v1 and v2 cannot share a selection. V1 requires strict JSON in opencode.json.
+
+### Preview, apply and recover
+
+Update the installed CLI separately. Run these commands at the root of a trusted project.
+
+```sh
+ahk upgrade --dry-run --json
+ahk upgrade --diff
+ahk upgrade
+ahk check --json
+```
+
+Both previews leave project files unchanged. The diff gives line ranges and hides the contents of private files. Interactive application asks for confirmation. In automation use `--yes` after inspection. Conflicts still block application. An old Lead or Builder requires a manual comparison with Engineer. Preserve its instructions outside the active roles and correct any native default-agent references before proceeding.
+
+AHK stores original generated agents and guides by hash in `.harness/generation-bases/`. Skills use their existing inventory. Disjoint edits can merge with Git when a trusted baseline exists. Missing bases or overlapping edits require review. A customized MCP transport remains under your control. Keep backups, base files and local generation state private. They may contain sensitive project data.
+
+```sh
+ahk rollback --dry-run
+ahk rollback --generation <backup-id> --yes
+```
+
+Recovery defaults to the latest completed transaction under `.harness/backups/`. It restores tracked project files, including local generation records, and refuses to overwrite subsequent edits. A rollback creates a new recovery point. The CLI package, task databases and external services remain unchanged. Keep a separate database backup. When restoring a pre-adoption state, retain your project configuration separately if you have since created tasks. No automatic backup pruning is performed.
+
+For CI, run `ahk check --json` after installing the pinned CLI and restoring the generated resources. A missing file fails the job. Inspect warnings before regeneration and avoid automatically forcing replacement.
+
+### Dashboard Environment
+
+Open `ahk dashboard` and select **Environment**. Compare configured and detected providers, inspect agents, skills and MCP names, review capability limitations and locate backups. Select a task to follow rule evidence. Refresh rereads local resources. Restart the dashboard after editing project configuration. The page is read-only. Preview or apply changes with the CLI.
+
+### Optional architecture rules
+
+Add a section like this to your project configuration to include guidance in generated project instructions.
+
+```json
+{
+  "architecture": {
+    "rules": [
+      {
+        "id": "domain-isolation",
+        "description": "Keep database imports out of domain modules.",
+        "verification": "pnpm test:architecture",
+        "severity": "warning",
+        "requiresReview": true
+      }
+    ]
+  }
+}
+```
+
+Omit `architecture` or use an empty rules list for the original behavior. IDs must be unique. Verification text documents a suggestion and is never executed by AHK. Warnings are advisory. A rule with `requiresReview: true` requires an independent verdict regardless of severity. Changing the implementation or review policy invalidates the approval.
+
+For `severity: "error"`, implement the check in the trusted native health script. During task-bound health runs AHK sets `AHK_RULE_RESULTS`. Write one result per ID after running its check. For example, a Unix project that defines a test:architecture script can use the following.
+
+```sh
+if pnpm test:architecture; then
+  result=passed
+else
+  result=failed
+fi
+if [ -n "${AHK_RULE_RESULTS:-}" ]; then
+  printf 'domain-isolation=%s\n' "$result" >> "$AHK_RULE_RESULTS"
+fi
+[ "$result" = passed ] || exit 1
+```
+
+A Windows batch script can append `echo domain-isolation=passed>>"%AHK_RULE_RESULTS%"` after checking the test exit status and confirming that the variable exists. Record a failure when the test fails. Missing, malformed, duplicate or failed mandatory proof prevents closure. The result file is limited to 64 KiB. Manual checks cannot replace the final task run.
+
 ## Operate AHK
 
 | Command | Purpose |
@@ -142,6 +240,6 @@ pnpm pack --dry-run
 
 To try the local CLI in a disposable project, run `node /absolute/path/to/agent-harness-kit/bin/ahk.js init` from that directory. Verify which executable your provider launches before testing MCP. The packaged guide and role templates live in [the materializer](src/core/materializer/).
 
-Development for 4.0.0 happens on `release/v4`. After review and release approval, integrate the validated revision into `main`. Keep `release/v3` for v3 maintenance. A local build or tarball does not publish a release.
+Use the local build for features that have not yet been released on npm. Keep `release/v3` for v3 maintenance. A local build or tarball does not publish a release.
 
 [Changelog](CHANGELOG.md) · [Report a security issue](SECURITY.md) · [Apache 2.0 license](LICENSE)

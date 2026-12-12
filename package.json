@@ -1,6 +1,6 @@
 {
   "name": "@cardor/agent-harness-kit",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "description": "Project harness for coding agents with adaptive delegation and verified task completion",
   "repository": {
     "type": "git",
