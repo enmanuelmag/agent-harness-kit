@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { dirname, join } from 'node:path'
 
+import { readRuleResults } from './architecture'
 import { executeHealthCheck, inspectHealthCheck } from './health-check'
 
 import type { HarnessDB } from './db'
@@ -101,9 +103,25 @@ export async function runTaskHealthCheck(
   }
 
   try {
-    const execution = executeHealthCheck(cwd, inspection.path)
+    const rules = config.architecture?.rules ?? []
+    const execution = executeHealthCheck(cwd, inspection.path, process.platform, rules.length > 0)
+    const notices: string[] = []
+    let unmet = false
+    if (rules.length) {
+      const results = readRuleResults(join(dirname(execution.logPath), 'rules.txt'), rules)
+      await db.recordArchitectureResults(taskId, token, results)
+      results.forEach(({ ruleId, status }, index) => {
+        const required = rules[index].severity === 'error'
+        if (required && status !== 'passed') {
+          unmet = true
+          notices.push(`Required rule ${ruleId} is ${status}. Have native health report ${ruleId}=passed to AHK_RULE_RESULTS after checking it.`)
+        } else if (status === 'failed') {
+          notices.push(`Architecture warning: ${ruleId} failed.`)
+        }
+      })
+    }
     const completedAt = new Date().toISOString()
-    const passed = !execution.error && execution.status === 0
+    const passed = !execution.error && execution.status === 0 && !(unmet && executionMode === 'verifying')
     await db.tasks.finishHealthRun(
       taskId,
       token,
@@ -118,7 +136,7 @@ export async function runTaskHealthCheck(
       taskId,
       state: passed ? 'passed' : 'failed',
       status: execution.status,
-      tail: execution.tail,
+      tail: [execution.tail, ...notices].filter(Boolean).join('\n'),
       logPath: execution.logPath,
       scriptPath: inspection.path,
       startedAt,

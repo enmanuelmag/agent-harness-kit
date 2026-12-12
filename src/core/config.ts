@@ -5,10 +5,12 @@ import { createJiti } from 'jiti'
 
 import { getDefaultHealthScriptPath } from '@/core/health-check'
 
+import { validateArchitecture } from './architecture'
 import { normalizeDatabaseDiagnostics } from './database-diagnostics'
 import { loadManagedConfig, mergeManagedConfig } from './maintenance/config'
+import { capabilityProviders } from './provider-capabilities'
 
-import type { HarnessConfig } from '@/types'
+import type { HarnessConfig, Provider } from '@/types'
 
 /** Order is precedence: the first file that exists wins. `.json` is appended
  *  last so adding it cannot change which config an existing project resolves
@@ -60,8 +62,13 @@ export async function loadConfig(cwd: string): Promise<HarnessConfig> {
       )
     }
   } else {
-    const jiti = createJiti(import.meta.url)
-    const mod = (await jiti.import(configPath)) as { default?: HarnessConfig } | HarnessConfig
+    // A long-running MCP server must see edits to the current policy on reload.
+    const jiti = createJiti(import.meta.url, { moduleCache: false })
+    // Read the top-level source directly. Native ESM/CJS loaders can otherwise
+    // retain the old export after edits, even with jiti's module cache disabled.
+    const mod = (await jiti.evalModule(readFileSync(configPath, 'utf8'), {
+      filename: configPath, async: true, forceTranspile: true,
+    })) as { default?: HarnessConfig } | HarnessConfig
     config = (mod as { default?: HarnessConfig }).default ?? (mod as HarnessConfig)
   }
 
@@ -86,8 +93,28 @@ export async function loadConfig(cwd: string): Promise<HarnessConfig> {
   return loaded
 }
 
-export function defineHarness(config: HarnessConfig): HarnessConfig {
-  return config
+type ProviderListConfig = Omit<HarnessConfig, 'provider'> & { providers: Provider[]; provider?: Provider }
+
+/** Explicit order selects the owner of shared resources. Never infer from disk. */
+export function selectedProviders(config: Pick<Partial<HarnessConfig>, 'provider' | 'providers'>): Provider[] {
+  const { provider, providers } = config
+  const targets = providers === undefined ? [provider ?? 'claude-code'] : providers
+  if (!Array.isArray(targets) || targets.length === 0 || targets.some(p => !capabilityProviders.includes(p))) {
+    throw new Error(`Choose one or more providers from ${capabilityProviders.join(', ')}.`)
+  }
+  if (new Set(targets).size !== targets.length) throw new Error('Remove duplicate entries from providers.')
+  if (targets.includes('opencode') && targets.includes('opencode-v2')) {
+    throw new Error('Choose either opencode or opencode-v2. They share the .opencode directory.')
+  }
+  if (provider !== undefined && provider !== targets[0]) {
+    throw new Error('Set provider to the first entry in providers or remove the conflicting provider override.')
+  }
+  return targets
+}
+
+export function defineHarness(config: HarnessConfig | ProviderListConfig): HarnessConfig {
+  const [provider] = selectedProviders(config)
+  return config.provider === undefined ? { ...config, provider } : config as HarnessConfig
 }
 
 /** Detects and normalizes the legacy contradictory config shape: `scope:
@@ -95,7 +122,7 @@ export function defineHarness(config: HarnessConfig): HarnessConfig {
  *
  *  This is necessary IN ADDITION to the type-level redesign (not instead of
  *  it) because `loadConfig()` loads `agent-harness-kit.config.ts` via
- *  `jiti.import()` at runtime, which transpiles TS to JS and strips types
+ *  `jiti.evalModule()` at runtime, which transpiles TS to JS and strips types
  *  entirely before the module is ever evaluated — a hard type error on
  *  `GlobalStorageConfig` protects authors who type-check their config file
  *  (IDE, `tsc --noEmit`), but gives ZERO protection against an existing
@@ -143,7 +170,7 @@ function normalizeLegacyStorageShape(raw: Record<string, unknown>): Record<strin
  *
  *  Same rationale as `normalizeLegacyStorageShape` above: deleting the key from
  *  `HarnessConfig` protects authors who type-check their config file, but
- *  `loadConfig()` imports the config via `jiti.import()`, which strips types
+ *  `loadConfig()` imports the config via `jiti.evalModule()`, which strips types
  *  before evaluation — so an existing config on disk that still declares
  *  `agents` reaches us untouched. It must not crash; the key is simply dropped.
  *
@@ -181,6 +208,7 @@ function applyDefaults(config: HarnessConfig, missingProjectId?: string): Harnes
     normalizeLegacyStorageShape(config as unknown as Record<string, unknown>)
   )
   const c = normalized as Partial<HarnessConfig>
+  validateArchitecture(c.architecture)
 
   const scope: 'local' | 'global' = c.storage?.scope === 'global' ? 'global' : 'local'
   const projectId = c.storage?.projectId ?? missingProjectId ?? randomUUID()
@@ -217,7 +245,7 @@ function applyDefaults(config: HarnessConfig, missingProjectId?: string): Harnes
 
   return {
     ...(normalized as unknown as HarnessConfig),
-    provider: c.provider ?? 'claude-code',
+    provider: selectedProviders(c)[0],
     project: {
       docsPath: './docs',
       agentsMd: './AGENTS.md',

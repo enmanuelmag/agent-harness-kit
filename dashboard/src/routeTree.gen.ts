@@ -9,11 +9,17 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as EnvironmentRouteImport } from './routes/environment'
 import { Route as AgentsRouteImport } from './routes/agents'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as TasksIndexRouteImport } from './routes/tasks.index'
 import { Route as TasksIdRouteImport } from './routes/tasks.$id'
 
+const EnvironmentRoute = EnvironmentRouteImport.update({
+  id: '/environment',
+  path: '/environment',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AgentsRoute = AgentsRouteImport.update({
   id: '/agents',
   path: '/agents',
@@ -38,12 +44,14 @@ const TasksIdRoute = TasksIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/agents': typeof AgentsRoute
+  '/environment': typeof EnvironmentRoute
   '/tasks/$id': typeof TasksIdRoute
   '/tasks/': typeof TasksIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/agents': typeof AgentsRoute
+  '/environment': typeof EnvironmentRoute
   '/tasks/$id': typeof TasksIdRoute
   '/tasks': typeof TasksIndexRoute
 }
@@ -51,26 +59,35 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/agents': typeof AgentsRoute
+  '/environment': typeof EnvironmentRoute
   '/tasks/$id': typeof TasksIdRoute
   '/tasks/': typeof TasksIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/agents' | '/tasks/$id' | '/tasks/'
+  fullPaths: '/' | '/agents' | '/environment' | '/tasks/$id' | '/tasks/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/agents' | '/tasks/$id' | '/tasks'
-  id: '__root__' | '/' | '/agents' | '/tasks/$id' | '/tasks/'
+  to: '/' | '/agents' | '/environment' | '/tasks/$id' | '/tasks'
+  id: '__root__' | '/' | '/agents' | '/environment' | '/tasks/$id' | '/tasks/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AgentsRoute: typeof AgentsRoute
+  EnvironmentRoute: typeof EnvironmentRoute
   TasksIdRoute: typeof TasksIdRoute
   TasksIndexRoute: typeof TasksIndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/environment': {
+      id: '/environment'
+      path: '/environment'
+      fullPath: '/environment'
+      preLoaderRoute: typeof EnvironmentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/agents': {
       id: '/agents'
       path: '/agents'
@@ -105,6 +122,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AgentsRoute: AgentsRoute,
+  EnvironmentRoute: EnvironmentRoute,
   TasksIdRoute: TasksIdRoute,
   TasksIndexRoute: TasksIndexRoute,
 }

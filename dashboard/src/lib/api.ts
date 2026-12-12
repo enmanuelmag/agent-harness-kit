@@ -1,5 +1,6 @@
 // ─── Response types ───────────────────────────────────────────────────────────
 
+import type { EnvironmentReport } from '../../../src/core/dashboard-environment-types'
 import type { AgentStat, StatsOverview, TaskDetail, TaskSummary, TimelineEntry } from '@/schema/api'
 
 // ─── Fetch helpers ────────────────────────────────────────────────────────────
@@ -14,6 +15,8 @@ async function get<T>(path: string, params?: Record<string, string>): Promise<T>
 }
 
 export const api = {
+  environment: (taskId?: number) =>
+    get<EnvironmentReport>('/environment', taskId ? { taskId: String(taskId) } : undefined),
   stats: () => get<StatsOverview>('/stats'),
   tasks: () => get<TaskSummary[]>('/tasks'),
   allTasks: (includeArchived = false) =>
@@ -39,6 +42,7 @@ export const api = {
 // ─── Query keys ───────────────────────────────────────────────────────────────
 
 export const qk = {
+  environment: (taskId?: number) => ['environment', taskId] as const,
   stats: ['stats'] as const,
   tasks: ['tasks'] as const,
   allTasks: (includeArchived: boolean) => ['tasks', { includeArchived }] as const,

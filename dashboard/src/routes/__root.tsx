@@ -49,21 +49,22 @@ const NAV = [
   { to: '/', label: 'Overview', exact: true },
   { to: '/tasks', label: 'Tasks', exact: false },
   { to: '/agents', label: 'Agents', exact: false },
+  { to: '/environment', label: 'Environment', exact: false },
 ] as const
 
 function RootLayout() {
   const { theme, toggle } = useTheme()
 
   return (
-    <div className="flex h-screen bg-[var(--color-bg-base)] text-[var(--color-text-primary)] overflow-hidden">
+    <div className="flex flex-col md:flex-row h-dvh bg-[var(--color-bg-base)] text-[var(--color-text-primary)] overflow-hidden">
       {/* Sidebar */}
-      <nav className="w-48 border-r border-[var(--color-border)] flex flex-col shrink-0">
-        <div className="px-4 py-4 border-b border-[var(--color-border)]">
+      <nav className="md:w-48 border-b md:border-b-0 md:border-r border-[var(--color-border)] flex md:flex-col shrink-0">
+        <div className="hidden md:block px-4 py-4 border-b border-[var(--color-border)]">
           <span className="font-mono font-bold text-sm text-[var(--color-accent)]">ahk</span>
           <span className="font-mono text-sm text-[var(--color-text-muted)] ml-1.5">dashboard</span>
         </div>
 
-        <div className="flex-1 py-2 flex flex-col gap-0.5 px-2 overflow-y-auto">
+        <div className="flex-1 py-2 grid grid-cols-2 sm:flex md:flex-col gap-0.5 px-2 md:overflow-y-auto">
           {NAV.map(({ to, label, exact }) => (
             <Link
               key={to}
@@ -80,7 +81,7 @@ function RootLayout() {
           ))}
         </div>
 
-        <div className="px-4 py-3 border-t border-[var(--color-border)]">
+        <div className="px-2 md:px-4 py-3 md:border-t border-[var(--color-border)]">
           <div className="flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] inline-block" />
             <span className="font-mono text-[10px] text-[var(--color-text-muted)]">live</span>
@@ -96,7 +97,7 @@ function RootLayout() {
       </nav>
 
       {/* Main content */}
-      <main className="flex-1 overflow-auto">
+      <main className="flex-1 min-w-0 overflow-auto">
         <Outlet />
       </main>
     </div>

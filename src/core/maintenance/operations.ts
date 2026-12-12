@@ -6,10 +6,12 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { applyConfigDefaults } from '@/commands/init-helpers'
-import { findConfigFile, loadConfig } from '@/core/config'
+import { findConfigFile, loadConfig, selectedProviders } from '@/core/config'
 import { startDashboardServer } from '@/core/dashboard-server'
 import { HarnessDB, openDB, readStorageStateFile, resolveSqlitePath, resolveSqlitePathForScope } from '@/core/db'
 import { SQLiteDriver } from '@/core/drivers/sqlite'
+import { commitEnvironment, type EnvironmentOperation,planEnvironment } from '@/core/environment-plan'
+import { generationPlan, stateFile } from '@/core/generation-state'
 import { healthCommand, inspectHealthCheck } from '@/core/health-check'
 import { getMaterializer } from '@/core/materializer/index'
 import { legacyAgentFiles, nativeAgentFilename } from '@/core/materializer/native-agent-path'
@@ -18,6 +20,7 @@ import { inspectOpenCodeConfig, writeOpenCodeV2Config } from '@/core/materialize
 import { preflightLegacyRoles, slugify, writeAgentFiles } from '@/core/materializer/scaffold-utils'
 import { CANONICAL_SKILLS } from '@/core/materializer/skill-migrations'
 import { configCjs, configJson, configMjs, configTs } from '@/core/materializer/templates'
+import { buildProviders } from '@/core/multi-provider'
 import { inspectOpenCodeNotificationPlugin, installNotificationHooks,uninstallNotificationHooks } from '@/core/notifications/install'
 import { notificationCliPath } from '@/core/notifications/runtime'
 import { capture } from '@/core/result'
@@ -71,6 +74,24 @@ export class MaintenanceService {
     if (['init', 'build', 'sync.plan', 'migrate.provider.plan'].includes(operation) &&
         ['choices', 'keepModels', 'captureModels'].some(key => args[key] !== undefined))
       return failure(operation, 'invalid_input', 'Model management options were removed in AHK 4. Configure models with your provider.')
+    if (/^(upgrade|adopt|rollback)\.(plan|apply)$/.test(operation)) {
+      const base = operation.split('.')[0] as EnvironmentOperation
+      if (operation.endsWith('.plan')) {
+        const inputs = { ...args, projectId: randomUUID() }
+        const proposal = await planEnvironment(this.cwd,base,inputs)
+        const plan = this.plans.create(base,inputs,proposal.fingerprint,proposal.report)
+        return success(operation,{ planId:plan.id, expiresAt:new Date(plan.expiresAt).toISOString(), digest:plan.digest, ...proposal.report })
+      }
+      return withMaintenanceLock(this.cwd,async () => {
+        const plan = this.plans.get(String(args.planId))
+        if (!plan || plan.operation !== base) return failure(operation,'invalid_plan','Preview this operation again.')
+        const proposal = await planEnvironment(this.cwd,base,plan.args)
+        if (proposal.fingerprint !== plan.digest) return failure(operation,'stale_plan','Project changed. Preview again.')
+        this.plans.consume(plan.id)
+        const backup = commitEnvironment(this.cwd,proposal)
+        return success(operation,{ backup, ...proposal.report })
+      })
+    }
     if (operation === 'init') return withMaintenanceLock(this.cwd, () => this.initialize(args))
     if (operation.endsWith('.plan')) return this.plan(operation, args)
     if (operation.endsWith('.apply')) return withMaintenanceLock(this.cwd, () => this.apply(operation, args))
@@ -98,8 +119,10 @@ export class MaintenanceService {
     const content = templates[ext as keyof typeof templates]({ name: config.project.name, description: config.project.description, provider: config.provider, docsPath, tasksAdapter: 'mcp', scope: config.storage.scope, projectId: config.storage.projectId, port: config.tools.mcp.port })
     if (config.provider === 'opencode-v2') preflightOpenCodeV2(config, this.cwd)
     preflightLegacyRoles(this.cwd, legacyAgentFiles(config.provider))
+    const generation = generationPlan(this.cwd, config)
     writeFileSync(path, content, { flag: 'wx', mode: 0o600 })
     await getMaterializer(config.provider).scaffold(config, { cwd: this.cwd })
+    generation.record()
     const db = await openDB(config, this.cwd, this.home)
     try {
       await db.writeStorageState(this.cwd)
@@ -113,15 +136,21 @@ export class MaintenanceService {
   private async generate(operation: string, args: Record<string, unknown>): Promise<MaintenanceOutcome> {
     const config = await this.config()
     if (config.provider === 'opencode-v2') preflightOpenCodeV2(config, this.cwd)
+    if (config.providers?.length || args.force !== true) {
+      const report = await buildProviders(config, this.cwd, args.force === true)
+      return success(operation, { report, permissionsSynced: false })
+    }
+    const generation = generationPlan(this.cwd, config)
     const backupDir = args.force === true ? this.backup(this.generatedFiles(config)) : undefined
     const report = await getMaterializer(config.provider).build(config, this.cwd, { force: args.force === true })
+    generation.record()
     return success(operation, { report, backupDir, permissionsSynced: args.sync === true }, args.sync === true ? ['Native permissions are maintained by generation; provider syncPermissions is a documented no-op.'] : undefined)
   }
   private generatedFiles(config: HarnessConfig): string[] {
     const skills = config.provider === 'codex-cli'
       ? CANONICAL_SKILLS.flatMap(name => fileTree(this.cwd, join(this.cwd, '.agents', 'skills', name)))
       : []
-    return [...skills, ...fileTree(this.cwd, join(this.cwd, providerRoot(config.provider))), ...['AGENTS.md', 'CLAUDE.md', '.mcp.json', 'opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc', 'agent-harness-kit.config.local.json', '.harness/skills-state.json', '.harness/notifications-hooks-opencode.json', '.harness/notifications-hooks-opencode-v2.json'].map(p => safePath(this.cwd, join(this.cwd, p)))]
+    return [...skills, ...fileTree(this.cwd, join(this.cwd, providerRoot(config.provider))), ...['AGENTS.md', 'CLAUDE.md', '.mcp.json', 'opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc', 'agent-harness-kit.config.local.json', stateFile, '.harness/skills-state.json', '.harness/notifications-hooks-opencode.json', '.harness/notifications-hooks-opencode-v2.json'].map(p => safePath(this.cwd, join(this.cwd, p)))]
   }
   private backup(files: string[]): string | undefined {
     const existing = [...new Set(files)].filter(existsSync)
@@ -141,7 +170,7 @@ export class MaintenanceService {
     const files = [...['ts', 'mjs', 'cjs', 'json'].map(ext => join(this.cwd, `agent-harness-kit.config.${ext}`)), join(this.cwd, 'agent-harness-kit.config'), join(this.cwd, 'agent-harness-kit.config.local.json'), join(this.cwd, config.storage.dir, 'storage-state.json')]
     if (operation === 'migrate.specs') files.push(...fileTree(this.cwd, resolve(this.cwd, config.project.docsPath, 'specs')))
     else {
-      files.push(...this.generatedFiles(config))
+      for (const provider of selectedProviders(config)) files.push(...this.generatedFiles({ ...config, provider }))
       if (operation === 'migrate.provider') {
         const destination = { ...config, provider: args.to as Provider }
         files.push(...this.generatedFiles(destination))
@@ -158,12 +187,14 @@ export class MaintenanceService {
     if (base === 'migrate.provider' && !PROVIDERS.includes(args.to as Provider)) return failure(operation, 'needs_input', 'Select a migration provider.', ['to'])
     const preview: Record<string, unknown> = base === 'migrate.storage' ? await this.storagePreview(config) : base === 'migrate.specs' ? { files: this.specChanges(config).map(c => relative(this.cwd, c.path)) } : base === 'reset' ? { targets: this.resetTargets(config, args) } : { provider: args.to ?? config.provider, force: args.force === true, files: this.generatedFiles({ ...config, provider: (args.to ?? config.provider) as Provider }).map(p => relative(this.cwd, p)) }
     if (base === 'sync') {
-      const root = providerRoot(config.provider)
-      const legacy = legacyAgentFiles(config.provider).filter(path => existsSync(join(this.cwd, path)))
+      preview.providers = selectedProviders(config)
+      preview.files = [...new Set(selectedProviders(config).flatMap(provider => this.generatedFiles({ ...config, provider }).map(path => relative(this.cwd,path))))]
+      const root = providerRoot('codex-cli')
+      const legacy = selectedProviders(config).flatMap(legacyAgentFiles).filter(path => existsSync(join(this.cwd, path)))
       preview.legacyRoleFiles = legacy
       preview.retired = args.force === true ? legacy.filter(path => !path.endsWith('/default.toml')) : []
       preview.preservedLegacy = args.force === true ? [] : legacy
-      if (config.provider === 'codex-cli' && args.force === true && existsSync(join(this.cwd, root, 'agents', 'default.toml'))) preview.replacedDefault = join(root, 'agents', 'default.toml')
+      if (selectedProviders(config).includes('codex-cli') && args.force === true && existsSync(join(this.cwd, root, 'agents', 'default.toml'))) preview.replacedDefault = join(root, 'agents', 'default.toml')
     }
     const plan = this.plans.create(base, args, await this.fingerprint(base, args, config), preview)
     return success(operation, { planId: plan.id, expiresAt: new Date(plan.expiresAt).toISOString(), digest: plan.digest, ...preview })
@@ -218,7 +249,9 @@ export class MaintenanceService {
   private async migrateProvider(plan: MaintenancePlan, config: HarnessConfig): Promise<MaintenanceOutcome> {
     const target = plan.args.to as Provider
     if (target === config.provider) return success('migrate.provider.apply', { alreadyCurrent: true })
+    if (config.providers?.length) return failure('migrate.provider.apply', 'explicit_providers', 'Edit providers in project configuration and run ahk sync to change an explicit provider list.')
     const next = { ...config, provider: target }
+    const generation = generationPlan(this.cwd, next)
     if (config.provider === 'opencode-v2' && target === 'opencode') return failure('migrate.provider.apply', 'recovery_required', 'V1 shares V2 paths. Restore the verified pre-migration backup as documented before selecting OpenCode V1; native V2 settings are not converted automatically.')
     const oldPlugin = target === 'opencode-v2' ? await inspectOpenCodeNotificationPlugin(this.cwd, 'opencode') : undefined
     const targetPlugin = target === 'opencode-v2' ? await inspectOpenCodeNotificationPlugin(this.cwd, 'opencode-v2') : undefined
@@ -226,6 +259,11 @@ export class MaintenanceService {
       if (plugin && ((plugin.present && !plugin.owned) || (plugin.manifestPresent && !plugin.manifestValid))) return failure('migrate.provider.apply', 'custom_plugin_conflict', `Customized or incompatible ${version} notification plugin/ownership preserved. Resolve it before switching shared OpenCode paths.`)
     }
     const shared = target === 'opencode-v2' ? preflightOpenCodeV2(next, this.cwd, config.provider === 'opencode') : undefined
+    if (!shared) {
+      const unsafe = generation.inspect().filter(file => ['unverified','customized'].includes(file.status) && file.path !== 'AGENTS.md')
+      const legacy = legacyAgentFiles(target).filter(path => existsSync(join(this.cwd,path)))
+      if (unsafe.length || legacy.length) return failure('migrate.provider.apply', 'custom_files', 'Resolve local destination edits before migration: ' + [...unsafe.map(x=>x.path),...legacy].join(', '))
+    }
     const configPath = findConfigFile(this.cwd)
     const backupDir = this.backup([...this.generatedFiles(config), ...this.generatedFiles(next), ...(configPath ? [configPath] : [])])
     const recovery = 'Review later edits and restore only affected AHK files and the previous provider overlay from this backup; do not reverse-convert unrelated OpenCode settings. Multi-file generation is not atomic.'
@@ -236,7 +274,10 @@ export class MaintenanceService {
         writeOpenCodeV2Config(shared.prepared)
         if (shared.converted.length) writeAgentFiles(this.cwd, opencodeV2AgentFiles(next).filter(entry => shared.converted.includes(entry.relPath)), { force: true, backupRoot: join(this.cwd, config.storage.dir, 'backups') })
       }
-      const report = await getMaterializer(target).build(next, this.cwd, { force: plan.args.force === true && !shared })
+      const report = shared
+        ? await getMaterializer(target).build(next, this.cwd, { force: false })
+        : await buildProviders(next, this.cwd, false)
+      if (shared) generation.record()
       if (oldPlugin?.present) { const installed = await installNotificationHooks(this.cwd, 'opencode-v2', { node: process.execPath, cli: notificationCliPath() }); if (!installed.ok || installed.value.preserved.length) return failedAfterBackup('hook_install_failed', 'Could not install v2 notifications; recover the prior setup from the maintenance backup before retrying.') }
       const saved = await updateManagedConfig(this.cwd, { provider: target })
       if (!saved.ok) return failedAfterBackup(saved.error.code, saved.error.message)
@@ -499,7 +540,7 @@ export class MaintenanceService {
       const dist = typeof __dirname === 'string' ? __dirname : dirname(fileURLToPath(import.meta.url))
       const staticPath = [join(dist, 'dashboard-dist'), join(dist, '../../dashboard-dist')].find(p => existsSync(join(p, 'index.html')))
       if (!staticPath) { await db.close(); return failure(operation, 'assets_missing', 'Packaged dashboard assets are missing.') }
-      const server = await startDashboardServer(db, config.database.type === 'sqlite' ? resolveSqlitePath(config, this.cwd, this.home) : null, staticPath, Number(args.port) || 3743, () => {})
+      const server = await startDashboardServer(db, config.database.type === 'sqlite' ? resolveSqlitePath(config, this.cwd, this.home) : null, staticPath, Number(args.port) || 3743, () => {}, { cwd: this.cwd, config })
       const job = this.jobs.register(kind, { url: server.url }, async () => { await server.close(); await db.close() })
       if (args.open === true) { const { default: open } = await import('open'); await open(server.url) }
       return success(operation, { job })

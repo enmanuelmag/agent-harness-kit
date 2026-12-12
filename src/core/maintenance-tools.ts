@@ -27,6 +27,12 @@ const operations: Array<[string, string, Record<string, z.ZodType>]> = [
   ['capabilities', 'List implemented CLI equivalents, options and bounded maintenance capabilities.', {}],
   ['init', 'Initialize a missing workspace without prompts; return needs_input for missing explicit choices.', { name: text.optional(), description: z.string().max(12000).optional(), provider: provider.optional(), docs: text.optional(), storageScope: z.enum(['local', 'global']).optional(), choices: z.never().optional(), notifications: z.boolean().optional(), notificationScope: z.enum(['project','global']).optional(), installHooks: z.boolean().optional(), firstTask: z.object({ title: text, description: z.string().max(12000), acceptance: z.array(text).max(100) }).optional() }],
   ['build', 'Generate missing and managed files; force is explicit and backs up overwritten files.', sync],
+  ['upgrade.plan', 'Preview safe resource updates and local conflicts.', {}],
+  ['upgrade.apply', 'Apply an explicitly selected upgrade plan with a recovery backup.', planId],
+  ['rollback.plan', 'Inspect generation recovery and subsequent edits.', {generation:text.optional()}],
+  ['rollback.apply', 'Restore a selected generation after checking local edits.', planId],
+  ['adopt.plan', 'Preview adoption of existing project resources.', {provider:text.optional(),name:text.optional(),docs:text.optional(),storageScope:z.enum(['local','global']).optional()}],
+  ['adopt.apply', 'Apply the selected non-conflicting adoption plan.', planId],
   ['sync.plan', 'Inspect synchronization without writes; record a bounded expiring plan.', sync],
   ['sync.apply', 'Apply a server-owned synchronization plan after checking concurrent changes.', planId],
   ['status', 'Report bounded workspace, task, action and DB status.', { limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().nonnegative().optional(), archived: z.boolean().optional() }],
@@ -69,6 +75,7 @@ function successData(operation: string): z.ZodType {
   if (operation === 'notify.attention') return z.object({ eventId: z.string().nullable() })
   if (operation === 'init') return z.object({ configPath: z.string(), provider, storageScope: z.enum(['local','global']), projectId: z.string() }).passthrough()
   if (operation === 'build') return z.object({ report, backupDir: z.string().optional(), permissionsSynced: z.boolean().optional() })
+  if (['adopt.apply','rollback.apply','upgrade.apply'].includes(operation)) return z.object({ backup:z.string().optional(), conflicts:strings, preserved:strings }).passthrough()
   if (operation === 'sync.apply') return z.object({ report, backupDir: z.string().optional(), permissionsSynced: z.boolean().optional() })
   if (operation === 'migrate.provider.apply') return z.union([z.object({ alreadyCurrent: z.literal(true) }), z.object({ provider, report, backupDir: z.string().optional() })])
   if (operation === 'migrate.storage.apply') return z.union([z.object({ alreadyCurrent: z.literal(true), configReconciled: z.boolean().optional(), scope: z.enum(['local','global']).optional() }), z.object({ source: z.string(), destination: z.string(), sourceRetained: z.literal(true), sourceBackup: z.string().optional(), destinationBackup: z.string().optional(), counts: z.record(z.string(), z.number()) }).passthrough()])

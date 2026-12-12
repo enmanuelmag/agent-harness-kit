@@ -7,12 +7,13 @@ import { formatDate, formatDuration } from '@/lib/api'
 import type { ActionDetail, ActionSection } from '@/schema/api'
 
 export function ActionCard({ action }: { action: ActionDetail }) {
-  const [expanded, setExpanded] = useState(false)
+  const anchor = `action-${action.id}`
+  const [expanded, setExpanded] = useState(() => window.location.hash === `#${anchor}`)
   const hasSections = action.sections.length > 0
   const duration = formatDuration(action.created_at, action.completed_at)
 
   return (
-    <div className="bg-[var(--color-bg-surface)] border border-[var(--color-border)] rounded-md">
+    <div id={anchor} className="target:outline target:outline-[var(--color-accent)] bg-[var(--color-bg-surface)] border border-[var(--color-border)] rounded-md">
       <button
         className="w-full flex items-start gap-3 p-3 text-left hover:bg-[var(--color-bg-elevated)] transition-colors rounded-md"
         onClick={() => hasSections && setExpanded(!expanded)}

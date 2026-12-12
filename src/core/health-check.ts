@@ -137,12 +137,16 @@ export function tailFile(path: string, lines: number): string {
 export function executeHealthCheck(
   cwd: string,
   scriptPath: string,
-  platform = process.platform
+  platform = process.platform,
+  collectRules = false
 ): HealthExecutionResult {
   const logDir = mkdtempSync(join(tmpdir(), 'ahk-health-'))
   const logPath = join(logDir, `${basename(scriptPath)}.log`)
   const fd = openSync(logPath, 'w')
   const { command, args, options } = healthCommand(scriptPath, platform)
+  if (collectRules) {
+    options.env = { ...(options.env ?? process.env), AHK_RULE_RESULTS: join(logDir, 'rules.txt') }
+  }
   let result: ReturnType<typeof spawnSync>
   try {
     result = spawnSync(command, args, { ...options, cwd, stdio: ['ignore', fd, fd] })

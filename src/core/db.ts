@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
+import { ruleDigest, type RuleResult } from './architecture'
 import { currentDatabaseNoticeSink,DatabaseDiagnostics } from './database-diagnostics'
 import { NotificationService } from './notifications/runtime'
 import { ActionRepository } from './repositories/ActionRepository'
@@ -111,6 +112,11 @@ export class HarnessDB {
     this.stats = new StatsRepository(driver)
   }
 
+  /** Refresh only the task policy. Storage remains bound to the open driver. */
+  setArchitecturePolicy(architecture: HarnessConfig['architecture']): void {
+    this.config = { ...this.config, architecture }
+  }
+
   // ─── Tasks (public facade — delegates to TaskRepository) ──────────────────
 
   async addTask(params: {
@@ -181,7 +187,8 @@ export class HarnessDB {
     return this.driver.transaction(async (tx) => {
       await tx.exec('UPDATE tasks SET updated_at = updated_at WHERE id = ?', [id])
       const task = await new TaskRepository(tx).getById(id)
-      if (!task || !(await this.reviewSatisfied(tx, task))) return null
+      if (!task || this.config.architecture?.rules?.some(rule => rule.severity === 'error')) return null
+      if (!(await this.reviewSatisfied(tx, task))) return null
       const changed = await tx.exec(
         `UPDATE tasks SET status = 'done', execution_mode = 'normal', completed_at = ?, updated_at = ?
          WHERE id = ? AND archived_at IS NULL AND status != 'done'
@@ -321,8 +328,11 @@ export class HarnessDB {
       const tasks = new TaskRepository(tx)
       const task = await tasks.getById(taskId)
       if (!task || task.archived_at || task.status === 'done') return null
-      if (!(await this.reviewSatisfied(tx, task)))
-        throw new Error('Independent review is required or the recorded approval is stale')
+      if (!(await this.reviewSatisfied(tx, task))) {
+        const ids = this.config.architecture?.rules?.filter(rule => rule.requiresReview).map(rule => rule.id)
+        const reason = ids?.length ? ` for architecture rules ${ids.join(', ')}` : ''
+        throw new Error(`Independent review is required${reason} or the recorded approval is stale`)
+      }
       const changed = await tasks.setExecutionMode(
         taskId,
         'verifying',
@@ -359,6 +369,11 @@ export class HarnessDB {
       )
         return null
       if (!(await this.reviewSatisfied(tx, task))) return null
+      const mandatory = this.config.architecture?.rules?.filter(rule => rule.severity === 'error') ?? []
+      if (mandatory.length) {
+        const evidence = await this.ruleEvidence(tx, task)
+        if (mandatory.some(rule => !evidence.some(item => item.ruleId === rule.id && item.status === 'passed'))) return null
+      }
       const changed = await tx.exec(
         `UPDATE tasks SET status = 'done', execution_mode = 'normal', completed_at = ?, updated_at = ? WHERE id = ? AND claim_generation = ? AND execution_mode = 'verifying'`,
         [now, now, taskId, result.claimGeneration]
@@ -407,6 +422,57 @@ export class HarnessDB {
   }
 
 
+  /** The health runner is the only writer. Ignore a run superseded during execution. */
+  async recordArchitectureResults(taskId: number, runId: string, results: RuleResult[]) {
+    const rules = this.config.architecture?.rules ?? []
+    if (!rules.length) return
+    await this.driver.transaction(async tx => {
+      await tx.exec('UPDATE tasks SET updated_at = updated_at WHERE id = ?', [taskId])
+      const task = await new TaskRepository(tx).getById(taskId)
+      if (!task || task.health_run_id !== runId || task.health_status !== 'running') return
+      const actions = new ActionRepository(tx)
+      const now = new Date().toISOString()
+      const actionId = await actions.create(taskId, 'custom:architecture-health', now)
+      const content = JSON.stringify({ runId, claim: task.claim_generation, policy: ruleDigest(rules), results })
+      await actions.addSection(actionId, 'architecture_results', content, now)
+      await actions.complete(actionId, 'Architecture checks from native health', now)
+    })
+  }
+
+  async getArchitectureEvidence(taskId: number) {
+    const task = await this.getTaskById(taskId)
+    return task ? this.ruleEvidence(this.driver, task) : []
+  }
+
+  private async ruleEvidence(tx: DBDriver, task: TaskRow) {
+    const rules = this.config.architecture?.rules ?? []
+    const evidence: (RuleResult & { taskId: number; actionId: number | null })[] = rules.map(rule => ({
+      taskId: task.id, actionId: null, ruleId: rule.id, status: 'pending',
+    }))
+    if (!rules.length || !task.health_run_id || task.health_status === 'running') return evidence
+    const row = await tx.queryOne<{ action_id: number; content: string }>(
+      `SELECT s.action_id, s.content FROM actions a JOIN action_sections s ON a.id = s.action_id
+       WHERE a.task_id = ? AND a.agent = 'custom:architecture-health' AND a.status = 'completed'
+       AND s.section_type = 'architecture_results' ORDER BY s.id DESC LIMIT 1`, [task.id])
+    if (!row) return evidence
+    try {
+      const record = JSON.parse(row.content)
+      if (record.runId !== task.health_run_id || record.claim !== task.claim_generation ||
+        record.policy !== ruleDigest(rules) || !Array.isArray(record.results)) return evidence
+      for (const item of evidence) {
+        const result = record.results.find((r: RuleResult) => r?.ruleId === item.ruleId)
+        if (result?.status === 'passed' || result?.status === 'failed') item.status = result.status
+        item.actionId = row.action_id
+      }
+    } catch { /* Unreadable historical results cannot satisfy required checks. */ }
+    return evidence
+  }
+
+  private reviewPolicy() {
+    const rules = this.config.architecture?.rules?.filter(rule => rule.requiresReview) ?? []
+    return rules.length ? ruleDigest(rules) : undefined
+  }
+
   /** Require a separately recorded review. The requirement persists across claims. */
   async requireReview(taskId: number, reason: string): Promise<void> {
     if (!reason.trim()) throw new Error('Review reason must not be empty')
@@ -445,7 +511,7 @@ export class HarnessDB {
       const sectionRevision = Math.max(0, ...(await actions.getReviewEvents(task.id))
         .filter(event => isImplementationAgent(event.agent))
         .map(event => event.id))
-      const content = JSON.stringify({ version: 1, verdict, evidence, claimGeneration: task.claim_generation, revision, sectionRevision })
+      const content = JSON.stringify({ version: 1, verdict, evidence, reviewPolicy: this.reviewPolicy(), claimGeneration: task.claim_generation, revision, sectionRevision })
       await actions.addSection(actionId, 'review_verdict', content, new Date().toISOString())
     })
   }
@@ -454,9 +520,10 @@ export class HarnessDB {
   private async reviewSatisfied(tx: DBDriver, task: TaskRow): Promise<boolean> {
     const actions = new ActionRepository(tx)
     const all = await actions.getForTask(task.id)
-    let required = false
+    const policy = this.reviewPolicy()
+    let required = !!policy
     let requiredActionId = 0
-    let latest: { id: number; actionId: number; value: { verdict?: string; claimGeneration?: number; revision?: number; sectionRevision?: number } } | null = null
+    let latest: { id: number; actionId: number; value: { verdict?: string; reviewPolicy?: string; claimGeneration?: number; revision?: number; sectionRevision?: number } } | null = null
     const events = await actions.getReviewEvents(task.id)
     for (const event of events) {
       if (event.agent === 'custom:review-policy' && event.section_type === 'review_requirement') {
@@ -465,7 +532,7 @@ export class HarnessDB {
       }
       if (event.agent === 'reviewer' && event.status === 'completed' && event.section_type === 'review_verdict') {
         try {
-          const value = JSON.parse(event.content ?? '') as { verdict?: string; claimGeneration?: number; revision?: number; sectionRevision?: number }
+          const value = JSON.parse(event.content ?? '') as { verdict?: string; reviewPolicy?: string; claimGeneration?: number; revision?: number; sectionRevision?: number }
           if (!latest || event.id > latest.id) latest = { id: event.id, actionId: event.action_id, value }
         } catch { /* malformed historical sections cannot approve work */ }
       }
@@ -479,6 +546,7 @@ export class HarnessDB {
     return !implementations.some(a => a.status === 'in_progress') &&
       !all.some(a => a.agent === 'reviewer' && a.status === 'in_progress') &&
       !!latest && latest.value.verdict === 'approved' &&
+      (!policy || latest.value.reviewPolicy === policy) &&
       latest.value.claimGeneration === task.claim_generation &&
       latest.value.revision === revision && latest.value.sectionRevision === sectionRevision && latest.actionId > revision && latest.actionId > requiredActionId
   }
@@ -512,6 +580,7 @@ export class HarnessDB {
   }
 
   async writeSection(actionId: number, sectionType: string, content: string): Promise<void> {
+    if (sectionType === 'architecture_results') throw new Error('Architecture evidence is reserved for native health checks.')
     if (sectionType === 'review_verdict' || sectionType === 'review_requirement')
       throw new Error('Review sections require their dedicated operations')
     await this.driver.transaction(async tx => {

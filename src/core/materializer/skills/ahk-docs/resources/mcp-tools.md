@@ -34,6 +34,9 @@ Use cases are `use-case` documents in `docs/use-cases/`. Functional `spec`, spec
 | --- | --- |
 | init with optional sounds/hooks | `ahk.init` with explicit project, provider and storage settings; missing config permits setup-mode serving |
 | build and permission sync | `ahk.build` with explicit `force` and `sync` |
+| existing project adoption | `ahk.adopt.plan` then `ahk.adopt.apply` |
+| managed resource updates | `ahk.upgrade.plan` then `ahk.upgrade.apply` |
+| generation recovery | `ahk.rollback.plan` then `ahk.rollback.apply` |
 | sync and forced regeneration | `ahk.sync.plan` then `ahk.sync.apply` |
 | task add/list/edit/done | `tasks.add/get/edit/update`; `archivedOnly` maps archived listing, edit/update accept ID or slug, done retains final health |
 | status, health, doctor --db | `ahk.status`, stateless `ahk.health`, `ahk.doctor` with `db: true` |

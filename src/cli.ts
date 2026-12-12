@@ -1,8 +1,12 @@
 import { Command, InvalidArgumentError } from 'commander'
 
 import { runBuild } from '@/commands/build'
+import { runCapabilities } from '@/commands/capabilities'
+import { runCheck } from '@/commands/check'
 import { runDashboard } from '@/commands/dashboard'
+import { runDetect } from '@/commands/detect'
 import { runDoctor } from '@/commands/doctor'
+import { runEnvironment } from '@/commands/environment'
 import { runExport } from '@/commands/export'
 import { runHealth } from '@/commands/health'
 import { runInit } from '@/commands/init'
@@ -65,6 +69,10 @@ program
 program
   .command('init')
   .description('Scaffold a harness interactively in the current directory')
+  .option('--adopt', 'Adopt an existing project, optionally selecting comma-separated providers')
+  .option('--dry-run', 'Preview adoption without writing')
+  .option('--yes', 'Confirm safe adoption changes')
+  .option('--json', 'Output the adoption plan as JSON')
   .option('--name <name>', 'Project name (skip prompt)')
   .option(
     '--provider <provider>',
@@ -78,6 +86,8 @@ program
   .option('--no-notification-hooks', 'Skip managed notification hooks (skip prompt)')
   .option('--notification-scope <scope>', 'Sound settings scope: project | global')
   .action(async (opts) => {
+    if (opts.adopt) return runEnvironment(cwd,'adopt',opts)
+    if (opts.dryRun || opts.yes || opts.json) throw new Error('Use --adopt with these initialization options.')
     await runInit(cwd, opts)
   })
 
@@ -106,6 +116,36 @@ program
   .action(async (opts) => {
     await runSync(cwd, opts)
   })
+
+for (const operation of ['upgrade','rollback'] as const) {
+  const command = program.command(operation)
+    .description(operation === 'upgrade' ? 'Update project resources using the installed templates' : 'Recover files from a generation backup')
+    .option('--dry-run', 'Preview changes without writing')
+    .option('--diff', 'Preview changed line ranges without printing private content')
+    .option('--yes', 'Apply safe changes without prompting')
+    .option('--json', 'Output as JSON')
+  if (operation === 'rollback') command.option('--generation <id>', 'Select a specific generation backup')
+  command.action(opts=>runEnvironment(cwd, operation, opts))
+}
+
+program
+  .command('detect')
+  .description('Inventory local project files without loading the project configuration')
+  .option('--json', 'Output as JSON')
+  .action(opts => runDetect(cwd, opts))
+
+program
+  .command('capabilities')
+  .description('Inspect provider support and manual checks')
+  .option('--provider <provider>', 'Limit the report to one provider')
+  .option('--json', 'Output as JSON')
+  .action(opts => runCapabilities(opts))
+
+program
+  .command('check')
+  .description('Check generated project files without regenerating them')
+  .option('--json', 'Output as JSON')
+  .action(opts => runCheck(cwd, opts))
 
 // ─── health ───────────────────────────────────────────────────────────────────
 program
@@ -202,6 +242,8 @@ migrate
     '--to <provider>',
     'Target provider: claude-code | opencode | opencode-v2 | codex-cli | grok-cli | cursor'
   )
+  .option('--dry-run', 'Preview provider files and compatibility before migration')
+  .option('--json', 'Print the migration preview as JSON (requires --dry-run)')
   .action(async (opts) => {
     await runMigrate(cwd, opts)
   })

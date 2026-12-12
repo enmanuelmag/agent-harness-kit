@@ -5,9 +5,11 @@ import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import { WebSocketServer } from 'ws'
 
+import { environmentReport } from './environment-report'
 import { DASHBOARD_BIND_HOST, findFreePort } from './port-utils'
 
 import type { HarnessDB } from './db'
+import type { HarnessConfig } from '@/types'
 import type { EventEmitter } from 'node:events'
 import type { IncomingMessage } from 'node:http'
 import type { Socket } from 'node:net'
@@ -110,10 +112,25 @@ export async function startDashboardServer(
   dbPath: string | null,
   staticPath: string,
   port: number,
-  log: (message: string) => void = console.log
+  log: (message: string) => void = console.log,
+  project?: { cwd: string; config: HarnessConfig }
 ): Promise<DashboardServerResult> {
   const app = new Hono()
   const { tasks, actions, stats } = db
+
+  app.get('/api/environment', async c => {
+    c.header('Cache-Control', 'no-store')
+    if (!project) return c.json({ error: 'Project context unavailable' }, 503)
+    const task = c.req.query('taskId')
+    if (task !== undefined && (!/^[1-9]\d*$/.test(task) || !Number.isSafeInteger(Number(task)))) {
+      return c.json({ error: 'Invalid task ID' }, 400)
+    }
+    try {
+      return c.json(await environmentReport(project.cwd, project.config, db, task ? Number(task) : undefined))
+    } catch {
+      return c.json({ error: 'Could not inspect the project environment.' }, 500)
+    }
+  })
 
   // ─── CORS ─────────────────────────────────────────────────────────────────
   app.use('/api/*', async (c, next) => {

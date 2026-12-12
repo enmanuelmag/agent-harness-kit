@@ -120,7 +120,7 @@ function checkAgentFiles(cwd: string, provider: string): AgentStatus[] {
 
 // ─── Skill check ─────────────────────────────────────────────────────────────
 
-function getProviderSkillsDir(provider: string): string {
+export function getProviderSkillsDir(provider: string): string {
   switch (provider) {
     case 'claude-code':
       return '.claude/skills'
@@ -189,7 +189,7 @@ function listFiles(root: string, relativeDir = ''): string[] {
   })
 }
 
-function checkSkills(cwd: string, provider: Provider): SkillStatus[] {
+export function checkSkills(cwd: string, provider: Provider): SkillStatus[] {
   const skillsDir = getProviderSkillsDir(provider)
   return checkSkillsAtRoot(join(cwd, skillsDir), provider)
 }

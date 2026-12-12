@@ -33,7 +33,7 @@ import type { HarnessConfig, Provider, ScaffoldOptions } from '@/types'
  *  OpenCode (unlike Codex's TOML), so agent files land at
  *  `.grok/agents/<role>.md` with `translateFrontmatterForGrok` applying the
  *  provider-native `tools:` allowlist per role. */
-function grokAgentFiles(config: HarnessConfig): AgentFileEntry[] {
+export function grokAgentFiles(config: HarnessConfig): AgentFileEntry[] {
   const vars = { projectName: config.project.name }
   return [
     { relPath: '.grok/agents/engineer.md', content: translateFrontmatterForGrok(agentEngineer(vars, '', renderDelegationGuidance('grok-cli', 'engineer')), 'engineer') },

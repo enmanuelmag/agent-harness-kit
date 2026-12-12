@@ -94,10 +94,13 @@ export function createMcpServer(
     queue = result.catch(() => undefined)
     return result
   }
+  let hasProjectFile = !!findConfigFile(cwd)
   const reload = async () => {
     config = await loadConfig(cwd)
     docsPath = resolve(cwd, config.project.docsPath)
     if (!db) db = await openDB(config, cwd, runtimeOptions.homeDir)
+    else db.setArchitecturePolicy(config.architecture)
+    hasProjectFile = true
     fenced = false
     databaseError = undefined
   }
@@ -121,6 +124,8 @@ export function createMcpServer(
         outcome = await configureNotifications(cwd, { scope: args.scope as 'project' | 'global', patch: operation === 'notifications.configure' ? args.patch as never : { enabled: operation === 'notifications.enable' }, unset: args.unset as string[] | undefined }, runtimeOptions.homeDir ? { globalPath: join(runtimeOptions.homeDir, '.config/agent-harness-kit/notifications.json') } : {})
         if (outcome.ok && findConfigFile(cwd)) {
           config = await loadConfig(cwd)
+          db?.setArchitecturePolicy(config.architecture)
+          hasProjectFile = true
           docsPath = resolve(cwd, config.project.docsPath)
         }
       } else if (operation === 'notifications.install' || operation === 'notifications.uninstall') {
@@ -137,7 +142,7 @@ export function createMcpServer(
         }
       } else {
         outcome = await maintenance.execute(operation, args)
-        if (outcome.ok && ['init', 'models', 'models.apply_defaults', 'migrate.provider.apply', 'sync.apply', 'migrate.storage.apply', 'reset.apply'].includes(operation)) await reload()
+        if (outcome.ok && ['init', 'adopt.apply', 'upgrade.apply', 'models', 'models.apply_defaults', 'migrate.provider.apply', 'sync.apply', 'migrate.storage.apply', 'reset.apply'].includes(operation)) await reload()
         if (operation === 'status') outcome.data = { ...outcome.data, runtime: { mode: !config ? 'setup' : fenced || !db ? 'maintenance' : 'normal', databaseAvailable: !!db && !fenced, effectiveProvider: config?.provider ?? null, error: databaseError ?? null } }
       }
     } catch (cause) {
@@ -166,6 +171,19 @@ export function createMcpServer(
           if (!config || ((!db || fenced) && !databaseIndependent)) {
             const dto = { ok: false, code: !config ? 'not_initialized' : databaseError?.code ?? 'restart_required', operation: tool.name, message: !config ? 'Initialize this workspace with ahk.init.' : databaseError?.message ?? 'Database maintenance requires a verified reopen before business operations.' }
             return { content: [{ type: 'text' as const, text: JSON.stringify(dto) }], structuredContent: dto, isError: true }
+          }
+          // Another client can change project rules without using this server's
+          // maintenance tools. Bind both health and database gates to one fresh
+          // policy before checking or recording evidence. Never fall back to a
+          // cached policy when a previously present config becomes unreadable.
+          const checksPolicy = ['tasks.claim', 'health.run', 'actions.review.verdict'].includes(tool.name) ||
+            (tool.name === 'tasks.update' && a.status === 'done')
+          if (db && checksPolicy && (hasProjectFile || findConfigFile(cwd))) {
+            hasProjectFile = true
+            const current = await capture(() => loadConfig(cwd), 'task architecture policy')
+            if (!current.ok) return ok('Cannot reload project rules. Check the AHK configuration before continuing.', true)
+            config = { ...config, architecture: current.value.architecture }
+            db.setArchitecturePolicy(config.architecture)
           }
           // The bounded database-independent set never dereferences this argument.
           const result = await executeToolResult(tool.name, a, db as HarnessDB, docsPath, cwd, config)

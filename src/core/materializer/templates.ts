@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { renderArchitecture } from '@/core/architecture'
 import { getDefaultHealthScriptPath } from '@/core/health-check'
 
 import {
@@ -184,7 +185,7 @@ Act as Engineer in the main thread. Use the session directly for routine work. D
 
 For implementation and review, apply the \`engineering-code-review\` skill when available. Keep changes scoped and report concrete evidence.
 
-## What to read
+${renderArchitecture(config.architecture)}## What to read
 
 \`\`\`
 Tracked work:   MCP tasks.get. If MCP is unavailable, stop and ask the user to restore the MCP connection.
@@ -708,6 +709,9 @@ export function translateFrontmatterForGrok(md: string, agentName: AgentName): s
 
 export const GITIGNORE_ENTRIES = `
 # agent-harness-kit
+.harness/backups/
+.harness/generation-bases/
+.harness/generation-state.json
 .harness/harness.db
 .harness/harness.db-shm
 .harness/harness.db-wal

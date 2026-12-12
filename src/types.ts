@@ -118,9 +118,22 @@ export interface ToolsConfig {
   scripts: { enabled: boolean; outputDir: string }
 }
 
+export interface ArchitectureRule {
+  id: string
+  description: string
+  /** Evidence to look for. AHK does not execute this text. */
+  verification?: string
+  severity?: 'warning' | 'error'
+  requiresReview?: boolean
+}
+
 export interface HarnessConfig {
+  /** Architecture guidance, required health evidence and independent review. */
+  architecture?: { rules?: ArchitectureRule[] }
   project: ProjectConfig
   provider: Provider
+  /** Ordered sync targets. The first owns shared project instructions. */
+  providers?: Provider[]
   storage: StorageConfig
   notifications?: NotificationConfig
   databaseDiagnostics?: DatabaseDiagnosticsConfig

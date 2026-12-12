@@ -94,13 +94,12 @@ export async function buildOnce(cwd: string, force?: boolean): Promise<void> {
         pc.yellow(
           `Left ${d.preserved.length} hand-edited generated file(s) UNTOUCHED — your edits are safe:\n  ` +
             d.preserved.join('\n  ') +
-            `\n  These no longer match the current config. Re-run with --force to regenerate them\n  ` +
-            `(this DESTROYS your edits; a backup is written first).`
+            `\n  Compare native settings manually. Preview managed changes with ahk upgrade --dry-run.`
         )
       )
     }
 
-    p.log.success(`Agent definitions (${config.provider})`)
+    p.log.success(`Agent definitions (${(config.providers ?? [config.provider]).join(', ')})`)
     p.log.success('MCP config')
 
     const { created, overwritten, preserved, backupDir, retired } = report.agents
