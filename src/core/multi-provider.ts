@@ -11,6 +11,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, posix } from 'node:path'
+import { applyEdits, modify, parse } from 'jsonc-parser'
 
 import { selectedProviders } from './config'
 import { detectEnvironment, projectMcpPaths } from './detect-environment'
@@ -19,7 +20,7 @@ import { generationPlan, stateFile } from './generation-state'
 import { applyChanges, type Change } from './generation-transaction'
 import { hasRealLocalInstall } from './local-install-guard'
 import { type BuildReport, getMaterializer } from './materializer/index'
-import { legacyAgentFiles, nativeAgentFilename } from './materializer/native-agent-path'
+import { legacyAgentFiles, nativeAgentFilename, nativeRoles, retiredEngineerPath } from './materializer/native-agent-path'
 import { OPENCODE_CONFIG_PATHS } from './materializer/opencode-v2-config'
 import { appendGitignore } from './materializer/scaffold-utils'
 import { CANONICAL_SKILLS } from './materializer/skill-migrations'
@@ -45,7 +46,9 @@ function inventory(config: HarnessConfig) {
   for (const provider of selectedProviders(config)) {
     const legacy = legacyAgentFiles(provider)
     const agents = posix.dirname(legacy[0])
-    for (const role of ACTIVE_ROLES)
+    const retired = retiredEngineerPath(provider)
+    if (retired) files.add(retired)
+    for (const role of nativeRoles(provider))
       files.add(posix.join(agents, nativeAgentFilename(provider, role)))
     for (const path of [...legacy, ...projectMcpPaths(provider)]) files.add(path)
     if (provider === 'claude-code') {
@@ -249,9 +252,20 @@ export function preserveNativeSettings(
   preserved: string[]
 ) {
   function restore(path: string, local: Buffer) {
+    // Keep custom transports and permissions byte-for-byte while filling a missing
+    // primary selector. Existing user choices always take precedence.
+    const selector = path === '.claude/settings.json' ? 'agent' :
+      OPENCODE_CONFIG_PATHS.some(candidate => candidate === path) ? 'default_agent' : undefined
+    if (selector) {
+      const text = local.toString()
+      if (parse(text, [], { allowTrailingComma: true })?.[selector] === undefined) {
+        const edits = modify(text, [selector], 'engineer', {})
+        local = Buffer.from(applyEdits(text, edits))
+      }
+    }
     const output = join(root, path)
     if (!local.equals(readFileSync(output))) {
-      preserved.push(path)
+      if (local.equals(before.get(path)!)) preserved.push(path)
       writeFileSync(output, local)
     }
   }

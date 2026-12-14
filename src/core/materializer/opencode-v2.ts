@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { restrictionFor } from './agent-restrictions'
 import { renderDelegationGuidance } from './delegation-guidance'
 import { legacyAgentFiles } from './native-agent-path'
-import { opencodeAgentFiles } from './opencode'
+import { matchesPreviousOpenCodeAgent, opencodeAgentFiles } from './opencode'
 import { prepareOpenCodeV2Config, safeOpenCodePath, writeOpenCodeV2Config } from './opencode-v2-config'
 import { buildCapabilityHints } from './provider-research-capabilities'
 import { appendGitignore, ensureNativeHealthScaffold, preflightLegacyRoles,reconcileGeneratedFiles, writeAgentFiles, writeSkills } from './scaffold-utils'
@@ -70,7 +70,8 @@ export function preflightOpenCodeV2(config: HarnessConfig, cwd: string, migrateV
     if (!existsSync(path)) continue
     const text = readFileSync(path, 'utf8')
     if (/^permissions:/m.test(text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '')) continue
-    if (!migrateV1 || text !== legacy.find(value => value.relPath === entry.relPath)?.content) throw new Error(`Preserved incompatible/customized OpenCode agent: ${entry.relPath}. Resolve the shared v1/v2 path before generation.`)
+    const previous = legacy.find(value => value.relPath === entry.relPath)?.content
+    if (!migrateV1 || !previous || (text !== previous && !matchesPreviousOpenCodeAgent(text, previous))) throw new Error(`Preserved incompatible/customized OpenCode agent: ${entry.relPath}. Resolve the shared v1/v2 path before generation.`)
     converted.push(entry.relPath)
   }
   return { prepared, converted }

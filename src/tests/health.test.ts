@@ -32,7 +32,8 @@ describe('runHealth', () => {
     const result = await captureRunHealth(() => runHealth(TMP))
 
     assert.equal(result.exitCode, 1)
-    assert.match(result.output, /default\.toml present/)
+    assert.match(result.output, /explorer\.toml present/)
+    assert.doesNotMatch(result.output, /default\.toml/)
     assert.match(result.output, /\.codex\/config\.toml valid/)
     assert.doesNotMatch(result.output, /opencode\.json/)
     assert.match(result.output, /Harness checks failed/)
@@ -110,7 +111,7 @@ export default {
   writeFileSync(join(TMP, '.harness/harness.db'), '', 'utf8')
 
   mkdirSync(join(TMP, '.codex/agents'), { recursive: true })
-  for (const agent of ['default', 'explorer', 'consultant', 'reviewer']) {
+  for (const agent of ['explorer', 'consultant', 'reviewer']) {
     writeFileSync(join(TMP, `.codex/agents/${agent}.toml`), `name = "${agent}"\n`, 'utf8')
   }
   // Leave .codex/config.toml absent so runHealth exits after scaffold validation.

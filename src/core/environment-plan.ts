@@ -11,7 +11,9 @@ import { detectEnvironment } from './detect-environment'
 import { getProviderSkillsDir } from './doctor'
 import { generationPlan } from './generation-state'
 import { applyChanges, type Change, digest, rollbackPlan } from './generation-transaction'
-import { legacyAgentFiles } from './materializer/native-agent-path'
+import { legacyAgentFiles, retiredEngineerPath } from './materializer/native-agent-path'
+import { matchesPreviousOpenCodeAgent } from './materializer/opencode'
+import { retiredEngineer } from './materializer/retired-engineer'
 import { appendGitignore, ensureNativeHealthScaffold } from './materializer/scaffold-utils'
 import { configJson } from './materializer/templates'
 import { prepareShadow, preserveNativeSettings, renderProviders, skillBase } from './multi-provider'
@@ -141,12 +143,19 @@ function preview(
       diff: changedLines(c),
     }))
   const notices: string[] = []
+  for (const provider of providers) {
+    const path = retiredEngineerPath(provider)
+    if (path && preserved.includes(path))
+      notices.push(`${path} differs from AHK's former Engineer. Move custom instructions to AGENTS.md before retiring it manually if it duplicates the main session.`)
+  }
+  if (preserved.includes('AGENTS.md'))
+    notices.push('Review custom AGENTS.md. The main session should act as Engineer and delegate only to specialists.')
   if (files.some((f) => f.path === 'agent-harness-kit.config.json' && f.action === 'remove')) {
     notices.push(
       'Undoing adoption preserves task storage. Save the configuration and project ID before restoring. To reconnect an existing database, restore that configuration instead of adopting again.'
     )
   }
-  if (files.some((f) => f.path.startsWith('.codex/agents/')))
+  if (files.some((f) => f.action !== 'remove' && f.path.startsWith('.codex/agents/')))
     notices.push(
       'Review generated Codex agent permissions before starting a session. The role templates request full access.'
     )
@@ -216,6 +225,11 @@ export async function planEnvironment(
         const local = before.get(path)
         const next = Buffer.from(content)
         if (!local || local.equals(next) || readFileSync(join(root, path)).equals(next)) continue
+        if (path.startsWith('.opencode/agents/') && providers.includes('opencode') &&
+            matchesPreviousOpenCodeAgent(local.toString(), content)) {
+          writeFileSync(join(root, path), next)
+          continue
+        }
         const base = plan.base(path)
         if (!base || base.equals(next)) {
           if (plan.files[path] && plan.files[path].generatedHash !== digest(next) && !base) {
@@ -235,6 +249,18 @@ export async function planEnvironment(
         }
       }
       plan.record(merged)
+    }
+    // Stage removals alongside the guide update so preview, stale-plan checks,
+    // backup and rollback cover both. Never trust a path or state hash alone.
+    if (operation === 'upgrade') {
+      for (const provider of providers) {
+        const retired = retiredEngineer(provider, config.project.name)
+        if (!retired) continue
+        const local = before.get(retired.path)
+        if (!local) continue
+        if (retired.matches(local)) rmSync(join(root, retired.path))
+        else preserved.push(retired.path)
+      }
     }
     preserveNativeSettings(root, before, providers, inventory, conflicts, preserved)
     const skillRoots = providers.map((p) => getProviderSkillsDir(p) + '/')

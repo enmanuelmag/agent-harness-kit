@@ -4,8 +4,7 @@ import pc from 'picocolors'
 import { findConfigFile } from '@/core/config'
 import { getDefaultHealthScriptPath } from '@/core/health-check'
 import { MaintenanceService } from '@/core/maintenance/operations'
-import { nativeAgentFilename } from '@/core/materializer/native-agent-path'
-import { ACTIVE_ROLES } from '@/core/roles'
+import { nativeAgentFilename, nativeRoles } from '@/core/materializer/native-agent-path'
 import { initDescriptionSchema, initDocsSchema, initNameSchema } from '@/schema/init'
 import { taskDescriptionSchema, taskTitleSchema } from '@/schema/task'
 import { cliFormWithRetry } from '@/utils/form'
@@ -275,7 +274,7 @@ export async function runInit(cwd: string, flags: InitOptions): Promise<void> {
     )
   )
   console.log(pc.green('✓ .harness/storage-state.json'))
-  for (const role of ACTIVE_ROLES)
+  for (const role of nativeRoles(provider))
     console.log(pc.green(`✓ ${agentsDir}${nativeAgentFilename(provider, role)}`))
   console.log(pc.green(`✓ ${mcpFile}`))
   console.log(pc.green('✓ .gitignore entries added'))

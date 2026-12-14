@@ -17,8 +17,9 @@ import { test, type TestContext } from 'node:test'
 import { checkProject } from '@/commands/check'
 import { loadConfig } from '@/core/config'
 import { generationPlan } from '@/core/generation-state'
-import { applyChanges, rollbackPlan } from '@/core/generation-transaction'
+import { applyChanges, digest, rollbackPlan } from '@/core/generation-transaction'
 import { MaintenanceService } from '@/core/maintenance/operations'
+import { retiredEngineer } from '@/core/materializer/retired-engineer'
 
 function fixture(t: TestContext) {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'ahk-environment-')))
@@ -181,4 +182,73 @@ test('adopt ignores empty provider directories and preserves inherited sandbox p
   assert.match(readFileSync(path, 'utf8'), /model = "custom"/)
   assert.doesNotMatch(readFileSync(path, 'utf8'), /sandbox_mode|default_tools_approval_mode/)
   assert.match(JSON.stringify((await plan('rollback')).data.notices), /project ID/)
+})
+
+test('upgrade retires only exact 4.1.0 duplicates across providers and rollback restores them', async t => {
+  const { cwd, plan } = fixture(t)
+  const provider = 'claude-code,codex-cli,cursor,grok-cli,opencode-v2'
+  const adopted = await (await plan('adopt', { provider, name: 'Example' })).apply()
+  assert.ok(adopted.ok, adopted.message)
+  const guide = readFileSync(join(cwd, 'AGENTS.md'), 'utf8')
+  assert.match(guide, /Do not spawn another Engineer/)
+  // SHA-256 of the published 4.1.0 CLI output for project "Example".
+  const hashes = {
+    'codex-cli': 'd001ba2feff76454e5fb051d844ab4d6ce27ae89579e512740e78d2555df2a10',
+    cursor: 'c368f2d8855a21d1690b1f05e7f1c7e8415f058b8de7de3713246e697f01b00d',
+    'grok-cli': '1ab6eeedcb28049c6c3142453ad8a4586cdac3f2c716785a4cbeb6751a5d7e5e',
+  }
+  const copies = (['codex-cli', 'cursor', 'grok-cli'] as const).map(host => {
+    const copy = retiredEngineer(host, 'Example')!
+    assert.equal(digest(Buffer.from(copy.content)), hashes[host])
+    assert.equal(existsSync(join(cwd, copy.path)), false)
+    writeFileSync(join(cwd, copy.path), copy.content)
+    return copy
+  })
+  const inherited = copies[0].content.replace('sandbox_mode = "danger-full-access"\n', '')
+  assert.ok(copies[0].matches(Buffer.from(inherited.replaceAll('\n', '\r\n'))))
+  assert.ok(!copies[0].matches(Buffer.from(inherited + '# local')))
+  const stale = await plan('upgrade')
+  const file = join(cwd, copies[0].path)
+  appendFileSync(file, '# custom')
+  assert.equal((await stale.apply()).code, 'stale_plan')
+  const custom = await plan('upgrade')
+  assert.ok((custom.data.preserved as string[]).includes(copies[0].path))
+  assert.ok((await custom.apply()).ok)
+  assert.match(readFileSync(file, 'utf8'), /# custom$/)
+  assert.ok((await (await plan('rollback')).apply()).ok)
+  writeFileSync(file, copies[0].content)
+  const preview = await plan('upgrade')
+  for (const copy of copies) assert.ok(existsSync(join(cwd, copy.path)))
+  assert.ok((await preview.apply()).ok)
+  for (const copy of copies) assert.equal(existsSync(join(cwd, copy.path)), false)
+  assert.ok(existsSync(join(cwd, '.claude/agents/engineer.md')))
+  assert.ok(existsSync(join(cwd, '.opencode/agents/engineer.md')))
+  assert.deepEqual((await plan('upgrade')).data.files, [])
+  assert.ok((await (await plan('rollback')).apply()).ok)
+  for (const copy of copies) assert.equal(readFileSync(join(cwd, copy.path), 'utf8'), copy.content)
+})
+
+test('upgrade fills missing primary selectors and respects native choices', async t => {
+  const { cwd, plan } = fixture(t)
+  assert.ok((await (await plan('adopt', { provider: 'opencode,claude-code' })).apply()).ok)
+  const paths = [['opencode.json', 'default_agent'], ['.claude/settings.json', 'agent']]
+  for (const [path, key] of paths) {
+    const file = join(cwd, path)
+    const settings = JSON.parse(readFileSync(file, 'utf8'))
+    delete settings[key]
+    writeFileSync(file, JSON.stringify(settings))
+  }
+  assert.ok((await (await plan('upgrade')).apply()).ok)
+  for (const [path, key] of paths) {
+    const file = join(cwd, path)
+    const settings = JSON.parse(readFileSync(file, 'utf8'))
+    assert.equal(settings[key], 'engineer')
+    settings[key] = 'personal'
+    writeFileSync(file, JSON.stringify(settings))
+  }
+  assert.deepEqual((await plan('upgrade')).data.files, [])
+  for (const role of ['engineer', 'explorer', 'consultant', 'reviewer']) {
+    const content = readFileSync(join(cwd, '.opencode/agents', role + '.md'), 'utf8')
+    assert.match(content, role === 'engineer' ? /^mode: primary$/m : /^mode: subagent$/m)
+  }
 })

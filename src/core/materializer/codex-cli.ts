@@ -16,7 +16,6 @@ import {
 import { ensureNativeHealthScaffold } from './scaffold-utils'
 import {
   agentConsultantToml,
-  agentEngineerAsDefaultToml,
   agentExplorerToml,
   agentReviewerToml,
   agentsMd,
@@ -30,7 +29,6 @@ import type { HarnessConfig, Provider, ScaffoldOptions } from '@/types'
 export function codexAgentFiles(config: HarnessConfig): AgentFileEntry[] {
   const vars = { projectName: config.project.name }
   return [
-    { relPath: '.codex/agents/default.toml', content: agentEngineerAsDefaultToml(vars, renderDelegationGuidance('codex-cli', 'engineer')) },
     { relPath: '.codex/agents/explorer.toml', content: agentExplorerToml(vars) },
     { relPath: '.codex/agents/consultant.toml', content: agentConsultantToml(vars) },
     { relPath: '.codex/agents/reviewer.toml', content: agentReviewerToml(vars) },

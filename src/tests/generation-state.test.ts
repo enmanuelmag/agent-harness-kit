@@ -37,7 +37,7 @@ for (const provider of capabilityProviders) {
     const state = join(cwd, stateFile)
     const original = readFileSync(state, 'utf8')
     const files = JSON.parse(original).providers[provider]
-    assert.equal(Object.keys(files).length, provider === 'claude-code' ? 6 : 5)
+    assert.equal(Object.keys(files).length, provider === 'claude-code' ? 6 : provider.startsWith('opencode') ? 5 : 4)
     assert.deepEqual(checkProject(cwd, config).findings, [])
     const changed = { ...config, project: { ...config.project, name: 'Renamed' } }
     assert.ok(

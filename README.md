@@ -9,12 +9,12 @@ Agent Harness Kit (AHK) gives coding agents a project guide, reusable skills and
 
 ## Start a project
 
-This branch targets **4.1.0**. Check the installed version before following this guide. Until the release is published, use the [local build](#develop-locally) to try the new commands. The npm badge shows the published version.
+This branch targets **4.1.1**. Check the installed version before following this guide. Until the release is published, use the [local build](#develop-locally) to try the new commands. The npm badge shows the published version.
 
 Use Node.js 22.14 or newer in the 22.x line, or 23.6 and later. SQLite uses a native module that may require a local build toolchain. After publication, install the CLI and run it from your project root.
 
 ```sh
-npm install -g @cardor/agent-harness-kit@4.1.0
+npm install -g @cardor/agent-harness-kit@4.1.1
 ahk --version
 ahk init
 ```
@@ -46,7 +46,11 @@ For a focused change, Engineer can do all of this in one session. `ahk status` s
 
 Select models and reasoning effort in your provider. AHK generates role definitions without pinning either setting. Engineer can choose a delegate model only when the host permits it and your instructions allow it. Otherwise the host resolves the defaults. A subagent may inherit the full cost of the session.
 
-Codex reads project instructions from `AGENTS.md`. Its `default.toml` defines the fallback subagent. OpenCode versions share paths and an executable, so read the [V2 migration notes](src/core/materializer/skills/ahk-docs/resources/opencode-v2.md) before switching. Provider permissions vary. Read-only instructions alone cannot prevent writes when the host grants write access.
+**The main session is Engineer.** Codex, Cursor and Grok Build read its instructions in `AGENTS.md`. AHK creates only Explorer, Consultant and Reviewer as separate agents for these hosts. Claude Code and both OpenCode variants use a native Engineer definition as the primary agent and respect an existing default selection.
+
+For existing v4 projects, preview with `ahk upgrade --dry-run`, then run `ahk upgrade`. AHK backs up and retires matching generated copies of `.codex/agents/default.toml`, `.cursor/agents/engineer.md` and `.grok/agents/engineer.md` for configured providers. Review preserved files for instructions to move to `AGENTS.md`. Run `ahk check` and start a new session.
+
+ OpenCode versions share paths and an executable, so read the [V2 migration notes](src/core/materializer/skills/ahk-docs/resources/opencode-v2.md) before switching. Provider permissions vary. Read-only instructions alone cannot prevent writes when the host grants write access.
 
 ## Upgrade from v3
 

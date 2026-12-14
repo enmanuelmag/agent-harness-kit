@@ -16,7 +16,6 @@ import {
 import { ensureNativeHealthScaffold } from './scaffold-utils'
 import {
   agentConsultant,
-  agentEngineer,
   agentExplorer,
   agentReviewer,
   agentsMd,
@@ -36,7 +35,6 @@ import type { HarnessConfig, Provider, ScaffoldOptions } from '@/types'
 export function grokAgentFiles(config: HarnessConfig): AgentFileEntry[] {
   const vars = { projectName: config.project.name }
   return [
-    { relPath: '.grok/agents/engineer.md', content: translateFrontmatterForGrok(agentEngineer(vars, '', renderDelegationGuidance('grok-cli', 'engineer')), 'engineer') },
     { relPath: '.grok/agents/explorer.md', content: translateFrontmatterForGrok(agentExplorer(vars), 'explorer') },
     { relPath: '.grok/agents/consultant.md', content: translateFrontmatterForGrok(agentConsultant(vars), 'consultant') },
     { relPath: '.grok/agents/reviewer.md', content: translateFrontmatterForGrok(agentReviewer(vars), 'reviewer') },

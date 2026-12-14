@@ -14,7 +14,7 @@ import { commitEnvironment, type EnvironmentOperation,planEnvironment } from '@/
 import { generationPlan, stateFile } from '@/core/generation-state'
 import { healthCommand, inspectHealthCheck } from '@/core/health-check'
 import { getMaterializer } from '@/core/materializer/index'
-import { legacyAgentFiles, nativeAgentFilename } from '@/core/materializer/native-agent-path'
+import { legacyAgentFiles, nativeAgentFilename, nativeRoles } from '@/core/materializer/native-agent-path'
 import { opencodeV2AgentFiles, preflightOpenCodeV2 } from '@/core/materializer/opencode-v2'
 import { inspectOpenCodeConfig, writeOpenCodeV2Config } from '@/core/materializer/opencode-v2-config'
 import { preflightLegacyRoles, slugify, writeAgentFiles } from '@/core/materializer/scaffold-utils'
@@ -24,7 +24,6 @@ import { buildProviders } from '@/core/multi-provider'
 import { inspectOpenCodeNotificationPlugin, installNotificationHooks,uninstallNotificationHooks } from '@/core/notifications/install'
 import { notificationCliPath } from '@/core/notifications/runtime'
 import { capture } from '@/core/result'
-import { ACTIVE_ROLES as ROLES } from '@/core/roles'
 import { changeSQLiteEpoch, inspectSQLiteEpoch, withSQLiteMaintenance } from '@/core/sqlite-ownership'
 
 import { configureNotifications, updateManagedConfig } from './config'
@@ -33,6 +32,7 @@ import { fileTree, PlanStore, revision, safePath, withMaintenanceLock } from './
 
 import type { MaintenancePlan } from './plans'
 import type { FullExport } from '@/core/db'
+import type { ActiveRole } from '@/core/roles'
 import type { HarnessConfig, Provider } from '@/types'
 
 export interface MaintenanceOutcome { ok: boolean; operation: string; code: string; message?: string; data?: Record<string, unknown>; required?: string[]; notices?: string[] }
@@ -189,12 +189,10 @@ export class MaintenanceService {
     if (base === 'sync') {
       preview.providers = selectedProviders(config)
       preview.files = [...new Set(selectedProviders(config).flatMap(provider => this.generatedFiles({ ...config, provider }).map(path => relative(this.cwd,path))))]
-      const root = providerRoot('codex-cli')
       const legacy = selectedProviders(config).flatMap(legacyAgentFiles).filter(path => existsSync(join(this.cwd, path)))
       preview.legacyRoleFiles = legacy
-      preview.retired = args.force === true ? legacy.filter(path => !path.endsWith('/default.toml')) : []
+      preview.retired = args.force === true ? legacy : []
       preview.preservedLegacy = args.force === true ? [] : legacy
-      if (selectedProviders(config).includes('codex-cli') && args.force === true && existsSync(join(this.cwd, root, 'agents', 'default.toml'))) preview.replacedDefault = join(root, 'agents', 'default.toml')
     }
     const plan = this.plans.create(base, args, await this.fingerprint(base, args, config), preview)
     return success(operation, { planId: plan.id, expiresAt: new Date(plan.expiresAt).toISOString(), digest: plan.digest, ...preview })
@@ -308,8 +306,8 @@ export class MaintenanceService {
     if (!PROVIDERS.includes(provider)) throw new Error('Invalid reset provider.')
     const sharedOpenCode = provider === 'opencode' || provider === 'opencode-v2'
     if (sharedOpenCode && (config.provider === 'opencode' || config.provider === 'opencode-v2') && provider !== config.provider) throw new Error(`Shared OpenCode provider mismatch: workspace is ${config.provider}; refusing reset as ${provider}.`)
-    for (const role of (args.targets as string[] | undefined) ?? (args.provider ? ROLES : [])) {
-      if (!ROLES.includes(role as typeof ROLES[number])) throw new Error(`Unknown reset role: ${role}`)
+    for (const role of (args.targets as string[] | undefined) ?? (args.provider ? nativeRoles(provider) : [])) {
+      if (!nativeRoles(provider).includes(role as ActiveRole)) throw new Error(`Unknown reset role: ${role}`)
       const path = safePath(this.cwd, join(this.cwd, providerRoot(provider), 'agents', nativeAgentFilename(provider, role)))
       if (sharedOpenCode && existsSync(path) && provider === 'opencode') {
         const header = readFileSync(path, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? ''
@@ -490,7 +488,7 @@ export class MaintenanceService {
   private async health(): Promise<MaintenanceOutcome> {
     const config = await this.config()
     const root = providerRoot(config.provider)
-    const checks = ROLES.map(role => ({ path: join(root, 'agents', nativeAgentFilename(config.provider, role)), ok: existsSync(join(this.cwd, root, 'agents', nativeAgentFilename(config.provider, role))) }))
+    const checks = nativeRoles(config.provider).map(role => ({ path: join(root, 'agents', nativeAgentFilename(config.provider, role)), ok: existsSync(join(this.cwd, root, 'agents', nativeAgentFilename(config.provider, role))) }))
     const dbPath = config.database.type === 'sqlite' ? resolveSqlitePath(config, this.cwd, this.home) : null
     if (dbPath) checks.push({ path: dbPath, ok: existsSync(dbPath) })
     const mcp = config.provider === 'opencode-v2' ? relative(this.cwd, inspectOpenCodeConfig(this.cwd).path) : ({ 'claude-code': '.mcp.json', opencode: 'opencode.json', 'opencode-v2': 'opencode.json', 'codex-cli': '.codex/config.toml', 'grok-cli': '.grok/config.toml', cursor: '.cursor/mcp.json' })[config.provider]

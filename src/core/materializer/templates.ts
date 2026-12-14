@@ -13,6 +13,8 @@ import {
   grokToolsAllowlist,
   opencodePermissions,
 } from './agent-restrictions'
+import { renderDelegationGuidance } from './delegation-guidance'
+import { usesMainGuide } from './native-agent-path'
 
 import type { AgentName } from './agent-restrictions'
 import type {
@@ -203,7 +205,15 @@ export function agentsMd(config: HarnessConfig, capabilityHints = ''): string {
     ? `## Available Research Tools\n\n${capabilityHints}\n\n`
     : ''
 
-  return `${capabilityBlock}${agentsMdBody(config, 'AGENTS.md')}`
+  const guide = capabilityBlock + agentsMdBody(config, 'AGENTS.md')
+  const providers = config.providers?.length ? config.providers : [config.provider]
+  const hosts = providers.filter(usesMainGuide)
+  if (!hosts.length) return guide
+  const { body } = stripFrontmatter(agentEngineer({ projectName: config.project.name }))
+  const guidance = hosts.map(provider =>
+    `### ${provider} delegation guidance\n\n${renderDelegationGuidance(provider)}`
+  ).join('\n\n')
+  return `${guide}\n## Main session responsibilities\n\nUse the current session as Engineer. Do not spawn another Engineer.\n\n${body.replace(/^# Engineer .*\n+/, '').trim()}\n\n${guidance}\n`
 }
 
 // ─── CLAUDE.md template (Claude Code provider) ───────────────────────────────
@@ -654,7 +664,7 @@ export function translateFrontmatterForClaudeCode(
 export function translateFrontmatterForOpenCode(md: string, agentName: AgentName): string {
   let result = stripFrontmatterBlockSequence(md, 'tools')
   result = stripFrontmatterBlockSequence(result, 'disallowedTools')
-  return appendFrontmatterMapping(result, 'permission', opencodePermissions(agentName))
+  return appendFrontmatterMapping(result, 'permission', opencodePermissions(agentName)).replace(/^---\n/, `---\nmode: ${agentName === 'engineer' ? 'primary' : 'subagent'}\n`)
 }
 
 /** Cursor custom subagents use Markdown/YAML frontmatter. `readonly: true`

@@ -184,7 +184,7 @@ test('five distinct native roots share one guide, including either OpenCode vari
     const { cwd } = fixture(t, ['claude-code', 'codex-cli', 'cursor', 'grok-cli', variant])
     const config = await loadConfig(cwd)
     const result = await buildProviders(config, cwd, false)
-    assert.equal(result.agents.created.length, 20)
+    assert.equal(result.agents.created.length, 17)
     assert.deepEqual(result.derived.created.sort(), ['AGENTS.md', 'CLAUDE.md'])
     const again = await buildProviders(config, cwd, false)
     assert.deepEqual(again.agents.created, [])

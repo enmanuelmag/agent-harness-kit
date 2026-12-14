@@ -52,10 +52,6 @@ function configFor(provider: Provider) {
   })
 }
 
-/** Every provider, with the agent files it owns. `default.toml` is included for
- *  codex-cli deliberately: it is the native lead projection for Codex's fallback subagent,
- *  but it is still an agent file the user may edit, so it follows the same
- *  ownership rule as the five roles. */
 const PROVIDERS: { provider: Provider; dir: string; files: string[] }[] = [
   {
     provider: 'claude-code',
@@ -74,18 +70,17 @@ const PROVIDERS: { provider: Provider; dir: string; files: string[] }[] = [
       'explorer.toml',
       'consultant.toml',
       'reviewer.toml',
-      'default.toml',
     ],
   },
   {
     provider: 'grok-cli',
     dir: '.grok/agents',
-    files: ['engineer.md', 'explorer.md', 'consultant.md', 'reviewer.md'],
+    files: ['explorer.md', 'consultant.md', 'reviewer.md'],
   },
   {
     provider: 'cursor',
     dir: '.cursor/agents',
-    files: ['engineer.md', 'explorer.md', 'consultant.md', 'reviewer.md'],
+    files: ['explorer.md', 'consultant.md', 'reviewer.md'],
   },
 ]
 

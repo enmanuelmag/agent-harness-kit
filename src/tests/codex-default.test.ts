@@ -14,17 +14,18 @@ function fixture() {
   return { cwd, config }
 }
 
-test('Codex generates four unpinned roles and leaves native model settings alone', async () => {
+test('Codex generates three unpinned specialists and leaves native model settings alone', async () => {
   const { cwd, config } = fixture()
   try {
     const report = await new CodexCliMaterializer().build(config, cwd)
-    assert.equal(report.agents.created.length, 4)
+    assert.equal(report.agents.created.length, 3)
     for (const entry of report.agents.created) {
       const text = readFileSync(join(cwd, entry), 'utf8')
       assert.match(text, /description = """\n\S/)
-      if (entry.endsWith('/default.toml')) assert.equal(text.match(/^# Engineer /gm)?.length, 1)
       assert.doesNotMatch(text, /^model(?:_reasoning_effort)?\s*=/m)
     }
+    assert.equal(existsSync(join(cwd, '.codex/agents/default.toml')), false)
+    assert.match(readFileSync(join(cwd, 'AGENTS.md'), 'utf8'), /Do not spawn another Engineer/)
     const nativeConfig = join(cwd, '.codex/config.toml')
     assert.doesNotMatch(readFileSync(nativeConfig, 'utf8'), /^model(?:_reasoning_effort)?\s*=/m)
     writeFileSync(nativeConfig, 'model = "user-choice"\nmodel_reasoning_effort = "high"\n')

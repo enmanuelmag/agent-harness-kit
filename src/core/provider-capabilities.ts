@@ -26,7 +26,7 @@ const projections: Record<Provider, Projection> = {
     permissions: 'Review sandbox_mode in each generated TOML and the active project policy.',
     restriction: 'All roles use danger-full-access. Read-only behavior depends on instructions.',
     guidance:
-      'Check project trust and configure a restrictive sandbox before requiring enforced read-only access. Engineer maps to default.toml.',
+      'Check project trust and configure a restrictive sandbox before requiring enforced read-only access. AGENTS.md defines Engineer in the primary session. Only specialists have agent files.',
   },
   cursor: {
     root: '.cursor',

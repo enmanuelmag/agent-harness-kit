@@ -28,6 +28,11 @@ import type { BuildMaterializerOptions, BuildReport, Materializer } from './inde
 import type { AgentFileEntry } from './scaffold-utils'
 import type { HarnessConfig, Provider, ScaffoldOptions } from '@/types'
 
+// Before 4.1.1 the same definitions omitted the primary/subagent mode.
+export function matchesPreviousOpenCodeAgent(local: string, current: string) {
+  return local === current.replace(/^---\nmode: (primary|subagent)\n/, '---\n')
+}
+
 /** Agent files this provider owns. Shared by `scaffold()` and `build()`. */
 export function opencodeAgentFiles(config: HarnessConfig, capabilityHints = ''): AgentFileEntry[] {
   const projectName = config.project.name

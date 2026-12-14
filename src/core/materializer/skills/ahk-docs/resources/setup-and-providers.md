@@ -15,6 +15,8 @@ Yarn Modern (Berry) removed `yarn global`; use the pnpm, npm, or Bun global comm
 
 ## Providers
 
+The main session acts as Engineer. Only Explorer, Consultant and Reviewer need separate files in Codex, Cursor and Grok Build. Claude Code and OpenCode select the native Engineer definition for the main session unless a default is already set.
+
 The materializers support Claude Code, Codex CLI, Cursor, Grok Build, OpenCode, and OpenCode V2. Every provider receives project-root `AGENTS.md`, its role-agent files, its skills, and a merged MCP configuration:
 
 | Provider | Role agents | Skills | MCP/configuration |

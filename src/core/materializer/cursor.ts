@@ -17,7 +17,6 @@ import {
 import { ensureNativeHealthScaffold } from './scaffold-utils'
 import {
   agentConsultant,
-  agentEngineer,
   agentExplorer,
   agentReviewer,
   agentsMd,
@@ -31,7 +30,6 @@ import type { HarnessConfig, Provider, ScaffoldOptions } from '@/types'
 export function cursorAgentFiles(config: HarnessConfig, capabilityHints = ''): AgentFileEntry[] {
   const projectName = config.project.name
   return [
-    { relPath: '.cursor/agents/engineer.md', content: translateFrontmatterForCursor(agentEngineer({ projectName }, capabilityHints, renderDelegationGuidance('cursor', 'engineer')), 'engineer') },
     { relPath: '.cursor/agents/explorer.md', content: translateFrontmatterForCursor(agentExplorer({ projectName }, capabilityHints), 'explorer') },
     { relPath: '.cursor/agents/consultant.md', content: translateFrontmatterForCursor(agentConsultant({ projectName }, capabilityHints), 'consultant') },
     { relPath: '.cursor/agents/reviewer.md', content: translateFrontmatterForCursor(agentReviewer({ projectName }, capabilityHints), 'reviewer') },

@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.1.1
+
+### Fixed
+
+- Keep Engineer in the main conversation. Codex, Cursor and Grok Build generate three specialist files. Claude Code and OpenCode keep their native primary agent, and OpenCode v1 now makes each role's mode explicit.
+- Run `ahk upgrade` to retire matching generated duplicate Engineer files with preview, backup and rollback. Customized copies are preserved for manual review.
+
 ## 4.1.0
 
 ### Added

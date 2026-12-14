@@ -5,8 +5,10 @@ import { loadConfig, selectedProviders } from '@/core/config'
 import { detectEnvironment, projectMcpPaths } from '@/core/detect-environment'
 import { checkSkills, getProviderSkillsDir } from '@/core/doctor'
 import { generationPlan } from '@/core/generation-state'
+import { safePath } from '@/core/maintenance/plans'
 import { legacyAgentFiles } from '@/core/materializer/native-agent-path'
 import { parseOpenCodeConfig } from '@/core/materializer/opencode-v2-config'
+import { retiredEngineer } from '@/core/materializer/retired-engineer'
 
 import type { HarnessConfig } from '@/types'
 
@@ -72,6 +74,18 @@ export function checkProject(cwd: string, config: HarnessConfig) {
         : status === 'missing'
           ? 'Run ahk sync to restore the missing file.'
           : 'Compare with the current template and back up customizations before regenerating.',
+    })
+  }
+  const retired = retiredEngineer(provider, config.project.name)
+  if (retired && existsSync(safePath(cwd, join(cwd, retired.path)))) {
+    const generated = retired.matches(readFileSync(join(cwd, retired.path)))
+    findings.push({
+      path: retired.path,
+      status: generated ? 'duplicate-engineer' : 'unverified',
+      level: generated ? 'error' : 'warning',
+      remedy: generated
+        ? 'Run ahk upgrade to retire this generated duplicate.'
+        : 'Review this custom agent. Keep it if unrelated to the main Engineer.',
     })
   }
   for (const path of legacyAgentFiles(provider)) {
