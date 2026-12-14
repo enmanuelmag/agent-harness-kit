@@ -10,7 +10,7 @@ test('generated maintenance defaults permit diagnostics to every role and explic
   for(const permissions of [MCP_CLAUDE_PERMISSIONS_ENGINEER]) for(const tool of MAINTENANCE_TOOLS) assert.ok(permissions.includes(nativeName(tool.name)),tool.name)
   for(const [role,permissions] of [['explorer',MCP_CLAUDE_PERMISSIONS_EXPLORER],['consultant',MCP_CLAUDE_PERMISSIONS_CONSULTANT],['reviewer',MCP_CLAUDE_PERMISSIONS_REVIEWER]] as const) {
     for(const operation of ['ahk.capabilities','ahk.status','ahk.sync.plan','ahk.reset.plan','ahk.notifications.status','ahk.health','ahk.notify.attention']) assert.ok(permissions.includes(nativeName(operation)),`${role}:${operation}`)
-    for(const operation of ['ahk.sync.apply','ahk.init','ahk.reset.apply','ahk.notifications.enable','ahk.notifications.install','ahk.dashboard.start','ahk.export']) {
+    for(const operation of ['ahk.upgrade','ahk.upgrade.apply','ahk.sync.apply','ahk.init','ahk.reset.apply','ahk.notifications.enable','ahk.notifications.install','ahk.dashboard.start','ahk.export']) {
       assert.equal(permissions.includes(nativeName(operation)),false,`${role}:${operation}`)
       assert.equal(maintenanceOperationsFor(role).includes(operation),false)
     }

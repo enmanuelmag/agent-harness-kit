@@ -110,15 +110,18 @@ export function createMcpServer(
     beforeStorageChange: async () => { fenced = true; await db?.close(); db = undefined },
     afterStorageChange: reload,
   })
+  let upgradeRestartRequired = false
   const executeMaintenance = async (name: string, args: Record<string, unknown>): Promise<CallToolResult> => {
     const operation = name.slice(4)
     let outcome: { ok: boolean; operation: string; code: string; message?: string; data?: Record<string, unknown>; required?: string[]; notices?: string[] }
     try {
       assertNormalized(args)
-      if (operation === 'capabilities') outcome = { ok: true, operation, code: 'ok', data: { version: pkg.version, tools: MAINTENANCE_TOOLS.map(tool => ({ name: tool.name, description: tool.description })), tasks: ['tasks.add', 'tasks.get', 'tasks.edit', 'tasks.update'], internalTransportOnly: ['notifications hook', 'notifications deliver'], migrations: 'Only registered provider, storage, specs and skills migrations are supported', databaseWarnings: 'Informational timings; no automatic archive or deletion' } }
+      if (upgradeRestartRequired && !['capabilities', 'serve', 'status'].includes(operation))
+        outcome = { ok: false, operation, code: 'restart_required', message: 'Reconnect MCP to use the newly installed AHK version.' }
+      else if (operation === 'capabilities') outcome = { ok: true, operation, code: 'ok', data: { version: pkg.version, tools: MAINTENANCE_TOOLS.map(tool => ({ name: tool.name, description: tool.description })), tasks: ['tasks.add', 'tasks.get', 'tasks.edit', 'tasks.update'], internalTransportOnly: ['notifications hook', 'notifications deliver'], migrations: 'Only registered provider, storage, specs and skills migrations are supported', databaseWarnings: 'Informational timings; no automatic archive or deletion' } }
       else if (operation === 'serve') {
         const stored = findConfigFile(cwd) ? await loadConfig(cwd) : undefined
-        outcome = { ok: true, operation, code: 'already_running', data: { transport: 'stdio', configuredPort: config?.tools.mcp.port ?? null, requestedPort: args.port ?? null, restartRequired: fenced || (args.port !== undefined && args.port !== config?.tools.mcp.port), mode: !config ? 'setup' : fenced || !db ? 'maintenance' : 'normal', storedProvider: stored?.provider ?? null, effectiveProvider: config?.provider ?? null, databaseAvailable: !!db && !fenced, databaseError: databaseError ?? null } }
+        outcome = { ok: true, operation, code: 'already_running', data: { transport: 'stdio', configuredPort: config?.tools.mcp.port ?? null, requestedPort: args.port ?? null, restartRequired: upgradeRestartRequired || fenced || (args.port !== undefined && args.port !== config?.tools.mcp.port), mode: !config ? 'setup' : fenced || !db ? 'maintenance' : 'normal', storedProvider: stored?.provider ?? null, effectiveProvider: config?.provider ?? null, databaseAvailable: !!db && !fenced, databaseError: databaseError ?? null } }
       }
       else if (/^notifications\.(configure|enable|disable)$/.test(operation)) {
         outcome = await configureNotifications(cwd, { scope: args.scope as 'project' | 'global', patch: operation === 'notifications.configure' ? args.patch as never : { enabled: operation === 'notifications.enable' }, unset: args.unset as string[] | undefined }, runtimeOptions.homeDir ? { globalPath: join(runtimeOptions.homeDir, '.config/agent-harness-kit/notifications.json') } : {})
@@ -142,7 +145,8 @@ export function createMcpServer(
         }
       } else {
         outcome = await maintenance.execute(operation, args)
-        if (outcome.ok && ['init', 'adopt.apply', 'upgrade.apply', 'models', 'models.apply_defaults', 'migrate.provider.apply', 'sync.apply', 'migrate.storage.apply', 'reset.apply'].includes(operation)) await reload()
+        if (operation === 'upgrade' && outcome.data?.restartRequired === true) upgradeRestartRequired = true
+        if (!upgradeRestartRequired && outcome.ok && ['init', 'upgrade', 'adopt.apply', 'upgrade.apply', 'models', 'models.apply_defaults', 'migrate.provider.apply', 'sync.apply', 'migrate.storage.apply', 'reset.apply'].includes(operation)) await reload()
         if (operation === 'status') outcome.data = { ...outcome.data, runtime: { mode: !config ? 'setup' : fenced || !db ? 'maintenance' : 'normal', databaseAvailable: !!db && !fenced, effectiveProvider: config?.provider ?? null, error: databaseError ?? null } }
       }
     } catch (cause) {

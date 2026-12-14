@@ -126,6 +126,8 @@ Use MCP for tasks, actions and evidence. Storage depends on the project configur
 
 Use the project MCP server over stdio (configured port hint ${port}) for harness records.
 
+During authorized work in a trusted project, when a lifecycle notice reports a new stable AHK release or outdated generated resources, the main Engineer should call \`ahk.upgrade\` once without arguments. It installs the npm release and upgrades the project. Respect explicit user restrictions and read-only requests. Report the installed version, any conflicts and the backup. If restartRequired is true, reconnect MCP before further maintenance. Never run rollback for the user. Recovery is manual with \`ahk rollback\`.
+
 Lifecycle responses may include an additive operational-notices block. Briefly relay relevant actionable notices to the developer; a suggested command is information, not authorization to run it.
 
 \`\`\`

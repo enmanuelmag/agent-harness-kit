@@ -167,6 +167,10 @@ ahk rollback --dry-run
 ahk rollback --generation <backup-id> --yes
 ```
 
+**MCP upgrades.** During authorized work in a trusted repository, Engineer can respond to an update notice by calling `ahk.upgrade` with no arguments. It installs a newer stable `@cardor/agent-harness-kit` release from npm using the active npm global installation or the project's package manager for a direct local dependency. The new CLI runs the project upgrade for all configured providers. Reconnect MCP when `restartRequired` is true. Other projects sharing the installation still need their own resource refresh.
+
+If npm is unreachable, the tool uses installed templates and reports the skipped registry check. For a project-only preview and apply, use `ahk.upgrade.plan` and `ahk.upgrade.apply`. If the package installs but project files conflict, resolve them before retrying. **Rollback is manual.** Run `ahk rollback --dry-run` then `ahk rollback` yourself. Recovery covers generated files only. Package versions, dependency manifests and lockfiles require separate recovery.
+
 Recovery defaults to the latest completed transaction under `.harness/backups/`. It restores tracked project files, including local generation records, and refuses to overwrite subsequent edits. A rollback creates a new recovery point. The CLI package, task databases and external services remain unchanged. Keep a separate database backup. When restoring a pre-adoption state, retain your project configuration separately if you have since created tasks. No automatic backup pruning is performed.
 
 For CI, run `ahk check --json` after installing the pinned CLI and restoring the generated resources. A missing file fails the job. Inspect warnings before regeneration and avoid automatically forcing replacement.

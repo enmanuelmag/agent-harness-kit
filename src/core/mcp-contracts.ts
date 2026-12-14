@@ -41,7 +41,11 @@ export function deriveInputContract(canonical: z.ZodObject): z.ZodType<Record<st
 }
 
 export const inputContracts = Object.fromEntries(
-  TOOLS.map((tool) => [tool.name, deriveInputContract(tool.inputSchema)])
+  TOOLS.map((tool) => [
+    tool.name,
+    // Never turn a misspelled dry-run request into an unattended install.
+    tool.name === 'ahk.upgrade' ? compileContract(z.strictObject({})) : deriveInputContract(tool.inputSchema),
+  ])
 )
 
 /** Keep canonical argument guidance while executable parsing accepts legacy recovery. */

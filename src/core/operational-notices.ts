@@ -173,7 +173,7 @@ function migrationNotices(cwd: string, provider: string): OperationalNotice[] {
         code: 'skills-migration-pending',
         severity: 'warning',
         scope: 'skills',
-        message: 'Skill migrations are pending canonical refresh.',
+        message: 'Project resources are behind this CLI. Engineer can call ahk.upgrade to refresh them.',
         command: 'ahk build',
       })
     return notices
@@ -203,7 +203,7 @@ export function collectOperationalNotices(
         code: 'package-update-available',
         severity: 'info',
         scope: 'package',
-        message: `agent-harness-kit ${latest} is available.`,
+        message: `agent-harness-kit ${latest} is available. Engineer can call ahk.upgrade to install it and update project resources.`,
         command: resolveUpdateCommand(latest, cwd),
         details: { current: pkg.version, latest },
       })

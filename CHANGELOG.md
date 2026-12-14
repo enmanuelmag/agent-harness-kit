@@ -2,6 +2,10 @@
 
 ## 4.1.1
 
+### Added
+
+- Engineer can call `ahk.upgrade` to install a newer stable npm release and refresh project files in one call. The two-step project preview and apply remain available. Rollback is now manual through the CLI only.
+
 ### Fixed
 
 - Keep Engineer in the main conversation. Codex, Cursor and Grok Build generate three specialist files. Claude Code and OpenCode keep their native primary agent, and OpenCode v1 now makes each role's mode explicit.

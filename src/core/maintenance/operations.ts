@@ -29,6 +29,7 @@ import { changeSQLiteEpoch, inspectSQLiteEpoch, withSQLiteMaintenance } from '@/
 import { configureNotifications, updateManagedConfig } from './config'
 import { JobStore } from './jobs'
 import { fileTree, PlanStore, revision, safePath, withMaintenanceLock } from './plans'
+import { upgradeWorkspace } from './upgrade'
 
 import type { MaintenancePlan } from './plans'
 import type { FullExport } from '@/core/db'
@@ -74,6 +75,10 @@ export class MaintenanceService {
     if (['init', 'build', 'sync.plan', 'migrate.provider.plan'].includes(operation) &&
         ['choices', 'keepModels', 'captureModels'].some(key => args[key] !== undefined))
       return failure(operation, 'invalid_input', 'Model management options were removed in AHK 4. Configure models with your provider.')
+    if (operation === 'upgrade') {
+      if (this.jobs.active('watch')) return failure(operation, 'watch_active', 'Stop ahk.watch with ahk.watch.stop before upgrading, then restart it after reconnecting MCP.')
+      return upgradeWorkspace(this.cwd)
+    }
     if (/^(upgrade|adopt|rollback)\.(plan|apply)$/.test(operation)) {
       const base = operation.split('.')[0] as EnvironmentOperation
       if (operation.endsWith('.plan')) {
