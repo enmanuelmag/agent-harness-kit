@@ -55,3 +55,6 @@ graphify-out/
 .tmp-templates/
 # Local social media source and renders
 content/
+.harness/backups/
+.harness/generation-bases/
+.harness/generation-state.json
